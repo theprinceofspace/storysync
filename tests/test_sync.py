@@ -44,11 +44,15 @@ def sg(title, author, sg_id=None, isbn=None):
     return {"sg_id": sg_id or title.lower(), "title": title, "author": author, "isbn": isbn}
 
 
-def make(to_read, read, catalog, **cfg):
-    c = Config(data_dir=Path("/tmp/storysync-test"), **cfg)
+JEFF = {"id": "j", "name": "Jeff", "sg_email": "j@x", "sg_password": "p", "sg_username": "jeff"}
+JANELLE = {"id": "n", "name": "Janelle", "sg_email": "n@x", "sg_password": "p", "sg_username": "janelle"}
+
+
+def make(to_read, read, catalog, shelves=None, readers=None, **cfg):
+    c = Config(data_dir=Path("/tmp/storysync-test"), readers=readers or [JEFF], **cfg)
     client = FakeChaptarr(catalog)
     data = {"books": {}, "last_run": None, "settings": {}}
-    return Sync(c, client, data, shelves=lambda _cfg: (to_read, read)), client, data
+    return Sync(c, client, data, shelves=shelves or (lambda _cfg, _r: (to_read, read))), client, data
 
 
 def test_new_book_is_added_in_each_chosen_format_and_searched():
@@ -100,9 +104,9 @@ def test_read_books_left_alone_when_turned_off():
 def test_unmatched_books_are_listed_and_not_retried_too_soon():
     s, ch, data = make([sg("Some Obscure Zine", "Nobody")], [], [])
     report = s.run()
-    assert report["unmatched"] == [{"title": "Some Obscure Zine", "author": "Nobody"}]
+    assert report["unmatched"] == [{"title": "Some Obscure Zine", "author": "Nobody", "who": ["Jeff"]}]
     lookups = len(ch.of("lookup"))
-    s2 = Sync(s.cfg, ch, data, shelves=lambda _c: ([sg("Some Obscure Zine", "Nobody")], []))
+    s2 = Sync(s.cfg, ch, data, shelves=lambda _c, _r: ([sg("Some Obscure Zine", "Nobody")], []))
     s2.run()
     assert len(ch.of("lookup")) == lookups      # waited instead of searching again
 
@@ -112,12 +116,12 @@ def test_matched_books_are_remembered():
     s, ch, data = make([sg("Circe", "Madeline Miller")], [], cat)
     s.run()
     ch.calls.clear()
-    Sync(s.cfg, ch, data, shelves=lambda _c: ([sg("Circe", "Madeline Miller")], [])).run()
+    Sync(s.cfg, ch, data, shelves=lambda _c, _r: ([sg("Circe", "Madeline Miller")], [])).run()
     assert ch.of("lookup") == [("lookup", "hc:1")]   # straight to the known book
 
 
 def test_storygraph_failure_changes_nothing():
-    def broken(_cfg):
+    def broken(_cfg, _r):
         raise StoryGraphError("StoryGraph showed a bot check page")
     s, ch, _ = make([], [], [book("Circe", "Madeline Miller", "hc:1")])
     s.shelves = broken
@@ -130,3 +134,35 @@ def test_wrong_author_is_never_added():
     s, ch, _ = make([sg("It", "Stephen King")], [], [book("It", "Someone Else", "hc:9")])
     s.run()
     assert ch.of("import") == []
+
+
+def test_book_one_reader_finished_stays_monitored_if_another_still_wants_it():
+    cat = [book("Circe", "Madeline Miller", "hc:1", audio=[{"id": 5, "monitored": True}], ebook=[{"id": 6, "monitored": True}]),
+           book("Dune", "Frank Herbert", "hc:2", audio=[{"id": 7, "monitored": True}], ebook=[{"id": 8, "monitored": True}])]
+    shelves = {"Jeff": ([], [sg("Circe", "Madeline Miller", "c-jeff"), sg("Dune", "Frank Herbert")]),
+               "Janelle": ([sg("Circe", "Madeline Miller", "c-janelle")], [])}   # different editions of Circe
+    s, ch, _ = make(None, None, cat, shelves=lambda _c, r: shelves[r["name"]], readers=[JEFF, JANELLE])
+    s.run()
+    assert ch.of("monitor") == [("monitor", (7, 8), False)]   # Dune unmonitored, Circe kept for Janelle
+
+
+def test_everyones_to_read_books_are_added_and_credited():
+    cat = [book("Circe", "Madeline Miller", "hc:1"), book("Dune", "Frank Herbert", "hc:2")]
+    shelves = {"Jeff": ([sg("Dune", "Frank Herbert")], []), "Janelle": ([sg("Circe", "Madeline Miller")], [])}
+    s, ch, _ = make(None, None, cat, shelves=lambda _c, r: shelves[r["name"]], readers=[JEFF, JANELLE], media_types=["audiobook"])
+    report = s.run()
+    assert sorted(c[1] for c in ch.of("import")) == ["Circe", "Dune"]
+    assert "Circe (audiobook) for Janelle" in report["added"]
+
+
+def test_if_one_reader_fails_nothing_is_unmonitored_but_others_are_added():
+    cat = [book("Dune", "Frank Herbert", "hc:2"), book("Circe", "Madeline Miller", "hc:1", audio=[{"id": 5, "monitored": True}])]
+    def shelves(_c, r):
+        if r["name"] == "Janelle":
+            raise StoryGraphError("StoryGraph showed a bot check page")
+        return [sg("Dune", "Frank Herbert")], [sg("Circe", "Madeline Miller")]
+    s, ch, _ = make(None, None, cat, shelves=shelves, readers=[JEFF, JANELLE], media_types=["audiobook"])
+    report = s.run()
+    assert report["ok"] and ch.of("import") == [("import", "Dune", "audiobook", True)]
+    assert ch.of("monitor") == []
+    assert any("Janelle" in e for e in report["errors"])

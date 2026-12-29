@@ -3,8 +3,9 @@
 Keep [Chaptarr](https://github.com/Chaptarr/chaptarr) in step with your [StoryGraph](https://app.thestorygraph.com) shelves.
 
 - **To Read:** each book is added to Chaptarr (author included) or monitored if it's already there, as an audiobook, an ebook or both, and Chaptarr starts searching for it right away
-- **Read:** the book is unmonitored in Chaptarr
-- Runs every few hours, with a small status page showing what changed and any books it couldn't match
+- **Read:** the book is unmonitored in Chaptarr, unless someone else in the house still has it on their To Read shelf
+- **Everyone in the house:** add a StoryGraph account for each reader
+- Set up entirely on a web page, which also shows what changed and any books it couldn't match
 
 ![StorySync status page](docs/status-page.png)
 
@@ -21,27 +22,31 @@ You need Docker, Chaptarr, and a StoryGraph account.
 ```sh
 mkdir storysync && cd storysync
 curl -L https://github.com/theprinceofspace/storysync/archive/refs/heads/main.tar.gz | tar xz --strip-components=1
-cp .env.example .env
-nano .env        # fill in your StoryGraph sign-in, username and Chaptarr API key
 docker compose up -d --build
 ```
 
-Then open `http://your-server:8790` to see the status page. The first sync starts right away.
+Then open `http://your-server:8790` and:
 
-**Your StoryGraph username** is the last part of your profile address: `app.thestorygraph.com/profile/` followed by the name.
-**Your Chaptarr API key** is in Chaptarr under Settings, General.
+1. **Create a password** for the StorySync page. It holds sign-in details, so it's protected.
+2. **Add a reader:** a name, plus that person's StoryGraph username, email and password. Add one for each person in the house who uses StoryGraph.
+3. **Connect Chaptarr:** its address (like `http://192.168.1.20:8789`) and API key, from Chaptarr's Settings, General. Use **Test connection** to check it.
 
-If Chaptarr runs on a different machine, set `CHAPTARR_URL` to its address, like `http://192.168.1.20:8789`.
+The first sync starts as soon as everything is filled in.
+
+**A StoryGraph username** is the last part of the profile address: `app.thestorygraph.com/profile/` followed by the name. You can paste the whole address.
+
+Prefer a config file? Everything can also be set in a `.env` file instead. See `.env.example`. Values saved on the web page take priority.
 
 ## Settings
 
-On the status page you can choose:
+On the web page you can choose:
 
 - **Audiobooks / Ebooks:** which formats to add for To Read books. Tick both if you keep both, or just one
 - **Search right away:** start Chaptarr's search as soon as a book is added or monitored
-- **Unmonitor books you've read**
+- **Unmonitor books that have been read:** skipped for any book still on another reader's To Read shelf
+- **How often to sync** (every 6 hours by default)
 
-Settings saved on the page take priority over `.env`. Everything else, like how often it syncs, is in `.env`, explained in `.env.example`. To try it without changing anything, set `DRY_RUN=true` and watch the logs.
+To try it without changing anything, create a `.env` file containing `DRY_RUN=true`, restart, and watch the logs. If one reader's StoryGraph can't be read on a run, the others' books are still added, but nothing is unmonitored until every shelf can be read again.
 
 ## Books it couldn't match
 
@@ -50,8 +55,8 @@ Some books won't be found in Chaptarr's search, often small-press titles or edit
 ## Good to know
 
 - **Use it for your own shelves.** StorySync reads only the shelves of the account you sign in with, slowly, like a person checking their lists a few times a day. StoryGraph's terms don't cover automated access either way, so use it at your own discretion. If StoryGraph ever shows a bot check, StorySync stops for that run instead of trying to get around it.
-- **Your StoryGraph password stays on your server**, in `.env`. StorySync saves a sign-in session in the `data` folder so it doesn't need to sign in every time.
-- **The status page has no login**, so keep it on your home network.
+- **Sign-in details stay on your server**, in the `data` folder, readable only by StorySync. Saved passwords and keys are never shown on the page again. StorySync also saves a StoryGraph sign-in session per reader so it doesn't sign in every time.
+- **Keep the page on your home network.** It has its own password, but there's no reason to put it on the internet.
 - If StoryGraph changes its page layout, shelf reading may break until StorySync is updated. Please open an issue if that happens.
 
 ## How this was built

@@ -1,44 +1,122 @@
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from storysync import web
 from storysync.config import Config
-from storysync.web import App, apply_settings
 
 
-def make():
-    cfg = Config()
-    data = {"books": {}, "last_run": None, "settings": {}}
-    saved = []
-    app = App(cfg, data, lambda: saved.append(1), lambda: None, lambda: False, lambda: "14:00")
-    return app, cfg, data, saved
+def make(tmp_path, readers=None, **kw):
+    cfg = Config(data_dir=tmp_path, chaptarr_url="http://chaptarr:8789", chaptarr_api_key="k",
+                 readers=readers if readers is not None else [], **kw)
+    data = {"books": {}, "last_run": None}
+    settings, saved, runs = {}, [], []
+    app = web.App(cfg, data, settings, lambda: saved.append(1), lambda: runs.append(1), lambda: False,
+                  lambda: "14:00", lambda url, key: None)
+    return app, cfg, data, settings, runs
 
 
-def test_page_renders_before_first_sync():
-    app, *_ = make()
+def form(**kw):
+    return {k: [v] if isinstance(v, str) else v for k, v in kw.items()}
+
+
+def test_setup_asks_for_a_reader_first(tmp_path):
+    app, *_ = make(tmp_path)
     page = app.render()
-    assert "Not run yet" in page and 'value="audiobook" checked' in page
+    assert "Finish setting up" in page and "Add at least one StoryGraph reader" in page
 
 
-def test_settings_checkboxes_save_and_apply():
-    app, cfg, data, saved = make()
-    msg = app.update_settings({"media": ["ebook"], "search": ["1"]})
-    assert msg.startswith("Saved") and saved
-    assert cfg.media_types == ["ebook"] and cfg.search_on_monitor and not cfg.unmonitor_read
-    assert data["settings"]["media_types"] == ["ebook"]
+def test_adding_the_first_reader_starts_a_sync(tmp_path):
+    app, cfg, _, settings, runs = make(tmp_path)
+    msg, ok = app.save_reader(form(name="Jeff", sg_username="https://app.thestorygraph.com/profile/jeff",
+                                   sg_email="j@example.com", sg_password="secret"))
+    assert ok and "first sync" in msg and runs
+    assert cfg.readers[0]["sg_username"] == "jeff"           # pasted profile address works
+    assert settings["readers"][0]["sg_password"] == "secret"
 
 
-def test_at_least_one_format_required():
-    app, cfg, *_ = make()
-    assert "at least one" in app.update_settings({})
-    assert cfg.media_types == ["audiobook", "ebook"]
-
-
-def test_saved_settings_override_env():
-    cfg = Config()
-    apply_settings(cfg, {"media_types": ["audiobook"], "unmonitor_read": False})
-    assert cfg.media_types == ["audiobook"] and cfg.unmonitor_read is False
-
-
-def test_last_run_lists_unmatched_books():
-    app, cfg, data, _ = make()
-    data["last_run"] = {"finished": "2026-12-29T15:00:00+00:00", "ok": True, "error": None, "added": ["Circe (audiobook)"],
-                        "monitored": [], "unmonitored": [], "unmatched": [{"title": "Zine", "author": "Nobody"}], "errors": []}
+def test_passwords_are_never_shown_back(tmp_path):
+    app, *_ = make(tmp_path, readers=[{"id": "a", "name": "Jeff", "sg_username": "jeff", "sg_email": "j@x", "sg_password": "hunter22"}])
     page = app.render()
-    assert "Circe (audiobook)" in page and "Zine by Nobody" in page and "Couldn't match" in page
+    assert "hunter22" not in page and 'value="k"' not in page
+    assert "Saved. Leave blank to keep it." in page
+
+
+def test_editing_a_reader_keeps_the_password_when_left_blank(tmp_path):
+    app, cfg, *_ = make(tmp_path, readers=[{"id": "a", "name": "Jeff", "sg_username": "jeff", "sg_email": "j@x", "sg_password": "pw"}])
+    app.save_reader(form(name="Jeff P", sg_username="jeff", sg_email="j@x", sg_password=""), "a")
+    assert cfg.readers[0]["name"] == "Jeff P" and cfg.readers[0]["sg_password"] == "pw"
+
+
+def test_second_reader_and_remove(tmp_path):
+    app, cfg, *_ = make(tmp_path, readers=[{"id": "a", "name": "Jeff", "sg_username": "jeff", "sg_email": "j@x", "sg_password": "pw"}])
+    app.save_reader(form(name="Janelle", sg_username="janelle", sg_email="n@x", sg_password="pw2"))
+    assert [r["name"] for r in cfg.readers] == ["Jeff", "Janelle"]
+    app.remove_reader(cfg.readers[0]["id"])
+    assert [r["name"] for r in cfg.readers] == ["Janelle"]
+
+
+def test_settings_checkboxes(tmp_path):
+    app, cfg, *_ = make(tmp_path)
+    assert app.update_settings({})[1] is False
+    msg, ok = app.update_settings(form(media=["ebook"], search="1"))
+    assert ok and cfg.media_types == ["ebook"] and cfg.search_on_monitor and not cfg.unmonitor_read
+
+
+def test_chaptarr_settings_validate(tmp_path):
+    app, cfg, *_ = make(tmp_path)
+    assert app.update_chaptarr(form(chaptarr_url="chaptarr:8789", sync_minutes="360"))[1] is False
+    assert app.update_chaptarr(form(chaptarr_url="http://x:8789", sync_minutes="5"))[1] is False
+    msg, ok = app.update_chaptarr(form(chaptarr_url="http://10.0.0.5:8789/", sync_minutes="120", chaptarr_api_key=""))
+    assert ok and cfg.chaptarr_url == "http://10.0.0.5:8789" and cfg.chaptarr_api_key == "k" and cfg.sync_minutes == 120
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    app, *_ = make(tmp_path)
+    captured = {}
+    monkeypatch.setattr(web, "ThreadingHTTPServer",
+                        lambda addr, h: captured.setdefault("s", ThreadingHTTPServer(("127.0.0.1", 0), h)))
+    threading.Thread(target=web.serve, args=(app, 0), daemon=True).start()
+    while "s" not in captured:
+        pass
+    yield f"http://127.0.0.1:{captured['s'].server_port}", app
+    captured["s"].shutdown()
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def call(url, data=None, cookie=None):
+    req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode() if data else None)
+    if cookie:
+        req.add_header("Cookie", cookie)
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        r = opener.open(req)
+        return r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(), e.headers
+
+
+def test_page_needs_a_password_and_a_sign_in(server):
+    base, app = server
+    status, body, _ = call(base + "/")
+    assert "Create a password" in body
+    assert "match" in call(base + "/setup", {"password": "longpass1", "confirm": "different1"})[1]
+    status, _, headers = call(base + "/setup", {"password": "longpass1", "confirm": "longpass1"})
+    assert status == 303 and "storysync_session=" in headers["Set-Cookie"]
+    cookie = headers["Set-Cookie"].split(";")[0]
+    assert "Finish setting up" in call(base + "/", cookie=cookie)[1]
+    assert "Sign in" in call(base + "/")[1]                                    # no cookie, no settings
+    assert call(base + "/login", {"password": "wrong"})[0] == 401
+    status, _, headers = call(base + "/login", {"password": "longpass1"})
+    assert status == 303 and "storysync_session=" in headers["Set-Cookie"]
+    assert call(base + "/health")[1] == "ok"
+    assert "admin_hash" in app.settings and "longpass1" not in str(app.settings)

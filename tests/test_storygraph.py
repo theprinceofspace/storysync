@@ -25,6 +25,7 @@ PAGES = {
     "/books-read/jeff?page=1": pane("The Hobbit", "J.R.R. Tolkien", "h1"),
 }
 FLAKY = {"count": 0}
+READER = {"id": "r1", "name": "Jeff", "sg_email": "x", "sg_password": "y", "sg_username": "jeff"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -50,14 +51,15 @@ def site(monkeypatch, tmp_path):
     monkeypatch.setattr(storygraph, "BASE", f"http://127.0.0.1:{srv.server_port}")
     monkeypatch.setattr(storygraph.time, "sleep", lambda s: None)
     # a saved session, so no sign-in step is needed
-    (tmp_path / "storygraph-session.json").write_text('{"cookies": [], "origins": []}')
-    yield Config(sg_username="jeff", sg_email="x", sg_password="y", data_dir=tmp_path)
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions" / "r1.json").write_text('{"cookies": [], "origins": []}')
+    yield Config(data_dir=tmp_path)
     srv.shutdown()
 
 
 def test_reads_both_shelves_across_pages(site):
     try:
-        to_read, read = storygraph.read_shelves(site)
+        to_read, read = storygraph.read_shelves(site, READER)
     except Exception as e:
         if "Executable doesn't exist" in str(e):
             pytest.skip("Playwright browser not installed")
@@ -66,4 +68,4 @@ def test_reads_both_shelves_across_pages(site):
     assert to_read[0]["isbn"] == "9780316556347" and to_read[1]["isbn"] is None
     assert to_read[0]["sg_id"] == "c1" and to_read[0]["author"] == "Madeline Miller"
     assert [b["title"] for b in read] == ["The Hobbit"]
-    assert (site.data_dir / "storygraph-session.json").exists()
+    assert (site.data_dir / "sessions" / "r1.json").exists()

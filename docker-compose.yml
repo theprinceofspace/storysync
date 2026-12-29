@@ -4,13 +4,28 @@ services:
     image: ghcr.io/theprinceofspace/storysync:latest
     container_name: storysync
     restart: unless-stopped
-    env_file: .env
     ports:
       - "${STORYSYNC_PORT:-8790}:8790"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./data:/data
+    # Everything can be set up on the web page. These optional values come from a .env file, if you make one.
+    environment:
+      SG_EMAIL: ${SG_EMAIL:-}
+      SG_PASSWORD: ${SG_PASSWORD:-}
+      SG_USERNAME: ${SG_USERNAME:-}
+      CHAPTARR_URL: ${CHAPTARR_URL:-${CHAPTARR_HOST:-}}
+      CHAPTARR_API_KEY: ${CHAPTARR_API_KEY:-${CHAPTARR_APIKEY:-}}
+      SYNC_MINUTES: ${SYNC_MINUTES:-360}
+      MEDIA_TYPES: ${MEDIA_TYPES:-audiobook,ebook}
+      SEARCH_ON_MONITOR: ${SEARCH_ON_MONITOR:-true}
+      UNMONITOR_READ: ${UNMONITOR_READ:-true}
+      READ_PAGES: ${READ_PAGES:-1}
+      RETRY_UNMATCHED_HOURS: ${RETRY_UNMATCHED_HOURS:-24}
+      AUDIOBOOK_ROOT_FOLDER: ${AUDIOBOOK_ROOT_FOLDER:-}
+      EBOOK_ROOT_FOLDER: ${EBOOK_ROOT_FOLDER:-}
+      DRY_RUN: ${DRY_RUN:-false}
     # A headless browser runs briefly during each sync; this keeps it from using too much memory.
     shm_size: "256mb"
     logging:

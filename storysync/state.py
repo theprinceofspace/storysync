@@ -35,8 +35,21 @@ def load(path) -> dict:
     return {"books": {}, "last_run": None, "settings": {}}
 
 
-def save(path, data: dict):
+def save(path, data: dict, private: bool = False):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2))
+    if private:
+        os.chmod(tmp, 0o600)   # holds passwords: readable only by its owner
     os.replace(tmp, path)   # never leaves a half-written file
+
+
+def load_settings(path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        log.warning(f"Couldn't read {path} ({e}); using defaults.")
+        return {}

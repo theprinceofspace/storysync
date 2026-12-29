@@ -1,8 +1,9 @@
 """One sync: read StoryGraph, then bring Chaptarr in line.
 
 To Read  -> each chosen format (audiobook, ebook) is monitored in Chaptarr, added first if
-            it isn't there yet, and searched for.
-Read     -> any matching copies in Chaptarr are unmonitored.
+            it isn't there yet, and searched for. Every reader's To Read shelf counts.
+Read     -> matching copies in Chaptarr are unmonitored, unless the book is still on someone
+            else's To Read shelf. If any reader's shelves couldn't be read, nothing is unmonitored.
 
 Books that can't be matched are listed on the status page and tried again later.
 """
@@ -73,12 +74,13 @@ class Sync:
         return None, []
 
     # ---------------------------------------------------------------- shelves
-    def want(self, book: dict, defaults: dict):
+    def want(self, book: dict, defaults: dict, who: list):
         match, results = self.resolve(book)
         if not match:
-            self.report["unmatched"].append({"title": book["title"], "author": book.get("author", "")})
-            return
+            self.report["unmatched"].append({"title": book["title"], "author": book.get("author", ""), "who": who})
+            return None
         label = f"'{book['title']}'"
+        for_whom = f" for {', '.join(who)}" if len(self.cfg.readers) > 1 else ""
         for media in self.cfg.media_types:
             copies = local_copies(results, media)
             if copies:
@@ -87,16 +89,17 @@ class Sync:
                     self.client.set_monitored(todo, True)
                     if self.cfg.search_on_monitor:
                         self.client.search(todo)
-                    self.report["monitored"].append(f"{book['title']} ({media})")
+                    self.report["monitored"].append(f"{book['title']} ({media}){for_whom}")
                     log.info(f"  {'Would monitor' if self.cfg.dry_run else 'Monitored'} {label} as {media}")
             else:
                 if self.client.import_book(match, media, defaults[media], self.cfg.search_on_monitor):
-                    self.report["added"].append(f"{book['title']} ({media})")
+                    self.report["added"].append(f"{book['title']} ({media}){for_whom}")
                     log.info(f"  {'Would add' if self.cfg.dry_run else 'Added'} {label} as {media}")
+        return match.get("foreignBookId")
 
-    def finished(self, book: dict):
+    def finished(self, book: dict, still_wanted: set):
         match, results = self.resolve(book)
-        if not match:
+        if not match or match.get("foreignBookId") in still_wanted:
             return
         ids = [c["id"] for media in MEDIA for c in local_copies(results, media) if c["monitored"]]
         if ids:
@@ -109,22 +112,43 @@ class Sync:
         started = st.now()
         ok, error = True, None
         try:
-            to_read, read = self.shelves(self.cfg)
-            log.info(f"StoryGraph: {len(to_read)} to read, {len(read)} recently read")
-            defaults = {m: self.client.defaults(m, getattr(self.cfg, f"{m}_root_folder")) for m in self.cfg.media_types}
-            for book in to_read:
+            if not self.cfg.readers:
+                raise ChaptarrError("No StoryGraph readers are set up yet")
+            wanted, finished, failed = {}, {}, []
+            for reader in self.cfg.readers:
+                name = reader.get("name") or reader.get("sg_username")
                 try:
-                    self.want(book, defaults)
+                    to_read, read = self.shelves(self.cfg, reader)
+                except storygraph.StoryGraphError as e:
+                    failed.append(name)
+                    self.report["errors"].append(f"Couldn't read {name}'s StoryGraph: {e}")
+                    log.warning(f"Couldn't read {name}'s StoryGraph: {e}")
+                    continue
+                log.info(f"{name}: {len(to_read)} to read, {len(read)} recently read")
+                for b in to_read:
+                    wanted.setdefault(b["sg_id"], (b, []))[1].append(name)
+                for b in read:
+                    finished.setdefault(b["sg_id"], b)
+            if len(failed) == len(self.cfg.readers):
+                raise storygraph.StoryGraphError(self.report["errors"][-1].split(": ", 1)[-1])
+            defaults = {m: self.client.defaults(m, getattr(self.cfg, f"{m}_root_folder")) for m in self.cfg.media_types}
+            still_wanted = set()
+            for book, who in wanted.values():
+                try:
+                    fid = self.want(book, defaults, who)
+                    if fid:
+                        still_wanted.add(fid)
                 except ChaptarrError as e:
                     self.report["errors"].append(f"{book['title']}: {e}")
                     log.warning(f"  {book['title']}: {e}")
-            if self.cfg.unmonitor_read:
-                reading_ids = {b["sg_id"] for b in to_read}
-                for book in read:
-                    if book["sg_id"] in reading_ids:
+            if self.cfg.unmonitor_read and failed:
+                log.info("Skipping unmonitoring this time, since not every reader's shelves could be read.")
+            elif self.cfg.unmonitor_read:
+                for sg_id, book in finished.items():
+                    if sg_id in wanted:
                         continue
                     try:
-                        self.finished(book)
+                        self.finished(book, still_wanted)
                     except ChaptarrError as e:
                         self.report["errors"].append(f"{book['title']}: {e}")
         except (storygraph.StoryGraphError, ChaptarrError) as e:

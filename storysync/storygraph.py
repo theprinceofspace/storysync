@@ -82,29 +82,29 @@ def _load_shelf_page(page, url: str) -> list:
     raise StoryGraphError(f"couldn't read {url}: {last_error}")
 
 
-def _sign_in(page, cfg):
-    log.info("Signing in to StoryGraph...")
+def _sign_in(page, reader):
+    log.info(f"Signing in to StoryGraph as {reader.get('name') or reader['sg_username']}...")
     page.goto(f"{BASE}/users/sign_in", wait_until="domcontentloaded", timeout=45000)
     if _blocked(page):
         raise StoryGraphError("StoryGraph showed a bot check on the sign-in page. Try again later.")
     page.wait_for_selector('input[name="user[email]"]', timeout=20000)
-    page.fill('input[name="user[email]"]', cfg.sg_email)
-    page.fill('input[name="user[password]"]', cfg.sg_password)
+    page.fill('input[name="user[email]"]', reader["sg_email"])
+    page.fill('input[name="user[password]"]', reader["sg_password"])
     page.click('button[type="submit"]')
     try:
         page.wait_for_function("() => !location.href.includes('sign_in')", timeout=30000)
     except Exception:
-        raise StoryGraphError("StoryGraph didn't accept the sign-in. Check SG_EMAIL and SG_PASSWORD.")
+        raise StoryGraphError("StoryGraph didn't accept the sign-in. Check the email and password.")
     log.info("Signed in.")
 
 
-def _read_shelf(page, cfg, shelf: str, max_pages: int) -> list:
+def _read_shelf(page, username: str, shelf: str, max_pages: int) -> list:
     books, seen = [], set()
     for page_num in range(1, max_pages + 1):
         if shelf == "to-read":
-            url = f"{BASE}/to-read/{cfg.sg_username}?page={page_num}"
+            url = f"{BASE}/to-read/{username}?page={page_num}"
         else:
-            url = f"{BASE}/books-read/{cfg.sg_username}?page={page_num}"
+            url = f"{BASE}/books-read/{username}?page={page_num}"
         found = _load_shelf_page(page, url)
         new = [b for b in found if b["sg_id"] not in seen]
         if not new:
@@ -118,30 +118,32 @@ def _read_shelf(page, cfg, shelf: str, max_pages: int) -> list:
     return books
 
 
-def read_shelves(cfg) -> tuple:
-    """Return (to_read, read). Raises StoryGraphError if either shelf can't be read fully."""
+def read_shelves(cfg, reader: dict) -> tuple:
+    """Return this reader's (to_read, read). Raises StoryGraphError if either shelf can't be read fully."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            state = str(cfg.session_file) if cfg.session_file.exists() else None
+            session_file = cfg.session_file(reader)
+            state = str(session_file) if session_file.exists() else None
             context = browser.new_context(storage_state=state)
             page = context.new_page()
             for attempt in (1, 2):
                 try:
                     if attempt == 2 or state is None:
-                        _sign_in(page, cfg)
-                    to_read = _read_shelf(page, cfg, "to-read", MAX_TO_READ_PAGES)
-                    read = _read_shelf(page, cfg, "read", cfg.read_pages) if cfg.unmonitor_read else []
+                        _sign_in(page, reader)
+                    to_read = _read_shelf(page, reader["sg_username"], "to-read", MAX_TO_READ_PAGES)
+                    read = _read_shelf(page, reader["sg_username"], "read", cfg.read_pages) if cfg.unmonitor_read else []
                     break
                 except StoryGraphError as e:
                     if str(e) == "signed out" and attempt == 1:
                         log.info("Saved StoryGraph session expired, signing in again.")
                         continue
                     raise
-            cfg.data_dir.mkdir(parents=True, exist_ok=True)
-            context.storage_state(path=str(cfg.session_file))
+            session_file.parent.mkdir(parents=True, exist_ok=True)
+            context.storage_state(path=str(session_file))
+            session_file.chmod(0o600)
             return to_read, read
         finally:
             browser.close()   # always, so failed runs never leave browsers behind
