@@ -69,7 +69,7 @@ class Config:
 def env_reader(cfg) -> list:
     """A reader set up in .env, if there is one."""
     if cfg.sg_email or cfg.sg_username:
-        return [{"id": "env", "service": "storygraph", "name": cfg.sg_username or "Reader", "sg_email": cfg.sg_email,
+        return [{"id": "env", "name": cfg.sg_username or "Reader", "sg_email": cfg.sg_email,
                  "sg_password": cfg.sg_password, "sg_username": cfg.sg_username}]
     return []
 

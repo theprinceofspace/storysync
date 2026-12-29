@@ -5,7 +5,7 @@ StorySync began as a personal script built with Claude, an AI assistant from Ant
 | Area | Level | Notes |
 |---|---|---|
 | Design | Pair | I decided what StorySync should do and how it should behave; the approach was worked out together with Claude. |
-| Implementation | Generated | Claude wrote the code from my direction, based on the published APIs of Chaptarr and Hardcover. |
+| Implementation | Generated | Claude wrote the code from my direction, based on Chaptarr's published API. |
 | Testing | Generated | Claude wrote the automated tests. I run it on my own library. |
 | Documentation | Generated | README, changelog and comments, reviewed and edited by me. |
 | Review | Generated | Code review and safety checks were done with Claude. |

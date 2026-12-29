@@ -62,16 +62,6 @@ class Sync:
         elif entry.get("status") == "unmatched" and st.hours_since(entry.get("last_tried")) < self.cfg.retry_unmatched_hours:
             return None, []
         entry["last_tried"] = st.now()
-        # Goodreads and Hardcover give IDs Chaptarr understands, so try those first.
-        for term in book.get("exact") or []:
-            results = self.client.lookup(term)
-            match = next((r for r in results if matching.authors_match(book.get("author", ""), (r.get("author") or {}).get("authorName", ""))
-                          or matching.title_score(book["title"], r.get("title", "")) >= 0.7), None)
-            if match:
-                entry.update(status="matched", foreignBookId=match.get("foreignBookId"),
-                             matched_title=match.get("title"), reason=None)
-                same = [r for r in results if r.get("foreignBookId") == match.get("foreignBookId")]
-                return match, same or [match]
         for term in _search_terms(book):
             results = self.client.lookup(term)
             match = matching.best_match(book, results)
@@ -127,7 +117,7 @@ class Sync:
             wanted, finished, failed = {}, {}, []
             for reader in self.cfg.readers:
                 name = reader.get("name") or reader.get("sg_username") or "A reader"
-                where = sources.SERVICES.get(sources.service(reader), "shelves")
+                where = "StoryGraph"
                 try:
                     to_read, read = self.shelves(self.cfg, reader)
                 except storygraph.StoryGraphError as e:

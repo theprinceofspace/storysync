@@ -166,27 +166,3 @@ def test_if_one_reader_fails_nothing_is_unmonitored_but_others_are_added():
     assert report["ok"] and ch.of("import") == [("import", "Dune", "audiobook", True)]
     assert ch.of("monitor") == []
     assert any("Janelle" in e for e in report["errors"])
-
-
-def test_exact_ids_from_goodreads_and_hardcover_are_tried_first():
-    cat = [book("Project Hail Mary: A Novel", "Andy Weir", "hc:999")]
-    class Exact(FakeChaptarr):
-        def lookup(self, term):
-            self.calls.append(("lookup", term))
-            return cat if term == "gr-ed:54493401" else []
-    c = Config(data_dir=Path("/tmp/storysync-test"), readers=[JEFF], media_types=["audiobook"])
-    ch = Exact(cat)
-    gr_book = {"sg_id": "gr:54493401", "title": "Project Hail Mary", "author": "Andy Weir", "isbn": None, "exact": ["gr-ed:54493401"]}
-    Sync(c, ch, {"books": {}, "last_run": None}, shelves=lambda _c, _r: ([gr_book], [])).run()
-    assert ch.of("lookup") == [("lookup", "gr-ed:54493401")]
-    assert ch.of("import") == [("import", "Project Hail Mary: A Novel", "audiobook", True)]
-
-
-def test_mixed_household_services():
-    cat = [book("Circe", "Madeline Miller", "hc:1", audio=[{"id": 5, "monitored": True}])]
-    readers = [JEFF, {"id": "g", "name": "Janelle", "service": "goodreads", "gr_profile": "123"}]
-    shelves = {"Jeff": ([], [sg("Circe", "Madeline Miller")]),
-               "Janelle": ([{"sg_id": "gr:35959740", "title": "Circe", "author": "Madeline Miller", "isbn": None, "exact": []}], [])}
-    s, ch, _ = make(None, None, cat, shelves=lambda _c, r: shelves[r["name"]], readers=readers, media_types=["audiobook"])
-    s.run()
-    assert ch.of("monitor") == []          # Jeff read it on StoryGraph, Janelle still wants it on Goodreads

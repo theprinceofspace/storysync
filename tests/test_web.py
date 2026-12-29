@@ -131,22 +131,15 @@ def test_dry_run_can_be_turned_off_on_the_page(tmp_path):
     assert cfg.dry_run is True
 
 
-def test_goodreads_and_hardcover_readers(tmp_path):
-    app, cfg, _, settings, _ = make(tmp_path)
-    msg, ok = app.save_reader(form(name="Janelle", service="goodreads", gr_profile="not a link"))
-    assert not ok and "Goodreads profile" in msg
-    assert app.save_reader(form(name="Janelle", service="goodreads", gr_profile="https://www.goodreads.com/user/show/123-j"))[1]
-    assert not app.save_reader(form(name="Kid", service="hardcover", hc_token=""))[1]
-    assert app.save_reader(form(name="Kid", service="hardcover", hc_token="Bearer secret-token"))[1]
-    page = app.render()
-    assert "secret-token" not in page and "Goodreads · profile 123" in page and "Hardcover · API token" in page
-    kid = next(r for r in cfg.readers if r["name"] == "Kid")
-    app.save_reader(form(name="Kid B", service="hardcover", hc_token=""), kid["id"])
-    assert kid["hc_token"] == "Bearer secret-token" and kid["name"] == "Kid B"
-
-
 def test_storygraph_reader_with_just_a_profile_link(tmp_path):
     app, cfg, *_ = make(tmp_path)
     msg, ok = app.save_reader(form(name="Jeff", service="storygraph", sg_username="https://app.thestorygraph.com/profile/jeff"))
     assert ok and cfg.readers[0]["sg_username"] == "jeff" and not cfg.problems()
     assert not app.save_reader(form(name="X", service="storygraph", sg_username="x", sg_email="x@y.z"))[1]   # email without password
+
+
+def test_readers_from_removed_services_are_dropped(tmp_path):
+    cfg = Config(data_dir=tmp_path)
+    web.apply_settings(cfg, {"readers": [{"id": "a", "name": "Jeff", "sg_username": "jeff"},
+                                         {"id": "b", "name": "Janelle", "service": "goodreads", "gr_profile": "123"}]})
+    assert [r["name"] for r in cfg.readers] == ["Jeff"]
