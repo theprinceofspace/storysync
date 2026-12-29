@@ -12,4 +12,6 @@ First public release, rebuilt from an earlier personal script.
 - Read books are unmonitored
 - Uses Chaptarr's own book search with forgiving title and author matching, and Chaptarr's default root folders and profiles
 - The page shows the last sync, books it couldn't match, and a Run now button
+- Books Chaptarr is still preparing are listed as waiting and checked again once a day, not reported as errors
+- Dry run option to preview changes without touching Chaptarr
 - Retries pages that load badly, never acts on a half-read shelf, and always closes its browser
