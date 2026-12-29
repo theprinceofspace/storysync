@@ -1,0 +1,20 @@
+services:
+  storysync:
+    build: .
+    image: ghcr.io/theprinceofspace/storysync:latest
+    container_name: storysync
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${STORYSYNC_PORT:-8790}:8790"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/data
+    # A headless browser runs briefly during each sync; this keeps it from using too much memory.
+    shm_size: "256mb"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
