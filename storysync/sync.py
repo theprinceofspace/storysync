@@ -88,11 +88,11 @@ class Sync:
                     if self.cfg.search_on_monitor:
                         self.client.search(todo)
                     self.report["monitored"].append(f"{book['title']} ({media})")
-                    log.info(f"  Monitored {label} as {media}")
+                    log.info(f"  {'Would monitor' if self.cfg.dry_run else 'Monitored'} {label} as {media}")
             else:
                 if self.client.import_book(match, media, defaults[media], self.cfg.search_on_monitor):
                     self.report["added"].append(f"{book['title']} ({media})")
-                    log.info(f"  Added {label} as {media}")
+                    log.info(f"  {'Would add' if self.cfg.dry_run else 'Added'} {label} as {media}")
 
     def finished(self, book: dict):
         match, results = self.resolve(book)
@@ -102,7 +102,7 @@ class Sync:
         if ids:
             self.client.set_monitored(ids, False)
             self.report["unmonitored"].append(book["title"])
-            log.info(f"  Unmonitored '{book['title']}' (read)")
+            log.info(f"  {'Would unmonitor' if self.cfg.dry_run else 'Unmonitored'} '{book['title']}' (read)")
 
     # ---------------------------------------------------------------- run
     def run(self) -> dict:
@@ -135,7 +135,7 @@ class Sync:
             log.exception("Sync stopped by an unexpected error")
         self.data["last_run"] = {"started": started, "finished": st.now(), "ok": ok, "error": error,
                                  "dry_run": self.cfg.dry_run, **self.report}
-        log.info(f"Sync {'finished' if ok else 'stopped'}: {len(self.report['added'])} added, "
+        log.info(f"{'Dry run' if self.cfg.dry_run else 'Sync'} {'finished' if ok else 'stopped'}: {len(self.report['added'])} added, "
                  f"{len(self.report['monitored'])} monitored, {len(self.report['unmonitored'])} unmonitored, "
                  f"{len(self.report['unmatched'])} unmatched")
         return self.data["last_run"]

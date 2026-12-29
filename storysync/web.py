@@ -81,8 +81,10 @@ class App:
         if lr.get("dry_run"):
             last += " · dry run, nothing was changed"
         nxt = self.next_run()
-        lists = (_list("Added to Chaptarr", lr.get("added")) + _list("Monitored", lr.get("monitored"))
-                 + _list("Unmonitored (read)", lr.get("unmonitored"))
+        would = "Would be " if lr.get("dry_run") else ""
+        lists = (_list(f"{would}{'added' if would else 'Added'} to Chaptarr", lr.get("added"))
+                 + _list(f"{would}{'monitored' if would else 'Monitored'}", lr.get("monitored"))
+                 + _list(f"{would}{'unmonitored' if would else 'Unmonitored'} (read)", lr.get("unmonitored"))
                  + _list("Couldn't match", lr.get("unmatched"),
                          '<div class="muted">These To Read books weren\'t found in Chaptarr\'s book search. StorySync tries them again '
                          f'every {self.cfg.retry_unmatched_hours} hours. You can also add them in Chaptarr by hand.</div>')
