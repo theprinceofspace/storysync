@@ -46,7 +46,7 @@ On the web page you can choose:
 - **Unmonitor books that have been read:** skipped for any book still on another reader's To Read shelf
 - **How often to sync** (every 6 hours by default)
 
-To try it without changing anything, create a `.env` file containing `DRY_RUN=true`, restart, and watch the logs. If one reader's StoryGraph can't be read on a run, the others' books are still added, but nothing is unmonitored until every shelf can be read again.
+To try it without changing anything, tick **Dry run**: StorySync shows what it would change without touching Chaptarr. Untick it when the matches look right. If one reader's StoryGraph can't be read on a run, the others' books are still added, but nothing is unmonitored until every shelf can be read again.
 
 ## Books it couldn't match
 

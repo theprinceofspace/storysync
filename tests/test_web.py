@@ -120,3 +120,12 @@ def test_page_needs_a_password_and_a_sign_in(server):
     assert status == 303 and "storysync_session=" in headers["Set-Cookie"]
     assert call(base + "/health")[1] == "ok"
     assert "admin_hash" in app.settings and "longpass1" not in str(app.settings)
+
+
+def test_dry_run_can_be_turned_off_on_the_page(tmp_path):
+    app, cfg, *_ = make(tmp_path, dry_run=True)
+    assert "Dry run is on" in app.render() or "Finish setting up" in app.render()
+    msg, ok = app.update_settings(form(media=["audiobook", "ebook"], search="1", unmonitor="1"))
+    assert ok and cfg.dry_run is False and "real changes" in msg
+    app.update_settings(form(media=["audiobook"], dry_run="1"))
+    assert cfg.dry_run is True

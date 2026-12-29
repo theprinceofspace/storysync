@@ -73,7 +73,7 @@ def apply_settings(cfg, settings: dict):
     """Values saved on the page take priority over .env."""
     if settings.get("media_types"):
         cfg.media_types = [m for m in settings["media_types"] if m in ("audiobook", "ebook")] or cfg.media_types
-    for key in ("search_on_monitor", "unmonitor_read"):
+    for key in ("search_on_monitor", "unmonitor_read", "dry_run"):
         if key in settings:
             setattr(cfg, key, bool(settings[key]))
     if settings.get("chaptarr_url"):
@@ -151,6 +151,8 @@ class App:
                          f'every {self.cfg.retry_unmatched_hours} hours. You can also add them in Chaptarr by hand.</div>')
                  + _list("Problems", lr.get("errors")))
         error = f'<div class="err">{esc(lr["error"])}</div>' if lr.get("error") else ""
+        if self.cfg.dry_run:
+            error += '<div class="muted" style="margin-top:6px">Dry run is on. Turn it off under What to sync when the matches look right.</div>'
         n = lambda k: len(lr.get(k) or [])
         return f"""<div class="card"><div class="row"><h2 style="margin:0">Last sync</h2>{pill}</div>
 <div class="muted" style="margin-top:4px">{esc(last)}</div>{error}
@@ -169,6 +171,8 @@ class App:
 <hr>
 <label class="check"><input type="checkbox" name="search" value="1" {ck(c.search_on_monitor)}> <span><b>Search right away</b><br><span class="muted">When a book is added or monitored, Chaptarr starts looking for it immediately.</span></span></label>
 <label class="check"><input type="checkbox" name="unmonitor" value="1" {ck(c.unmonitor_read)}> <span><b>Unmonitor books that have been read</b><br><span class="muted">Unless the book is still on another reader's To Read shelf.</span></span></label>
+<hr>
+<label class="check"><input type="checkbox" name="dry_run" value="1" {ck(c.dry_run)}> <span><b>Dry run</b><br><span class="muted">Show what StorySync would change without changing anything in Chaptarr. Handy for checking matches first.</span></span></label>
 {note}<div class="row" style="margin-top:10px"><span></span><button class="ghost">Save</button></div>
 </form></div>"""
 
@@ -240,9 +244,13 @@ class App:
         media = [m for m in ("audiobook", "ebook") if m in form.get("media", [])]
         if not media:
             return "Pick at least one format.", False
-        self.settings.update(media_types=media, search_on_monitor="search" in form, unmonitor_read="unmonitor" in form)
+        was_dry = self.cfg.dry_run
+        self.settings.update(media_types=media, search_on_monitor="search" in form, unmonitor_read="unmonitor" in form,
+                             dry_run="dry_run" in form)
         apply_settings(self.cfg, self.settings)
         self.save_settings()
+        if was_dry and not self.cfg.dry_run:
+            return "Saved. Dry run is off: the next sync makes real changes. Press Run now to start it.", True
         return "Saved. Used from the next sync.", True
 
     def save_reader(self, form: dict, reader_id: str = None):
