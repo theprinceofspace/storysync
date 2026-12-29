@@ -29,5 +29,8 @@ def missing(reader: dict) -> list:
         return [] if goodreads.user_id(reader.get("gr_profile", "")) else ["Goodreads profile link"]
     if kind == "hardcover":
         return [] if reader.get("hc_token") else ["Hardcover API token"]
-    return [label for key, label in (("sg_email", "StoryGraph email"), ("sg_password", "StoryGraph password"),
-                                     ("sg_username", "StoryGraph username")) if not reader.get(key)]
+    if not storygraph.username(reader.get("sg_username", "")):
+        return ["StoryGraph profile link"]
+    if bool(reader.get("sg_email")) != bool(reader.get("sg_password")):
+        return ["StoryGraph " + ("password" if reader.get("sg_email") else "email")]
+    return []

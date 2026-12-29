@@ -193,12 +193,15 @@ class App:
         return f"""<div class="grid2">
 <label class="field"><span>Name</span><input type="text" name="name" value="{esc(r.get('name'))}" placeholder="Who reads on this account" required></label>
 <label class="field"><span>Service</span><select name="service" onchange="pickService(this)">{opts}</select></label></div>
-<div class="svc" data-svc="storygraph"{show("storygraph")}><div class="grid2">
-<label class="field"><span>StoryGraph username</span><input type="text" name="sg_username" value="{esc(r.get('sg_username'))}" autocapitalize="none">
-<small>From the profile address: app.thestorygraph.com/profile/<b>username</b></small></label>
-<label class="field"><span>StoryGraph email</span><input type="email" name="sg_email" value="{esc(r.get('sg_email'))}" autocomplete="off"></label>
-<label class="field"><span>StoryGraph password</span><input type="password" name="sg_password" autocomplete="new-password" placeholder="{'••••••••' if pw else ''}">
-<small>{'Saved. Leave blank to keep it.' if pw else 'StoryGraph has no API, so StorySync signs in to read the shelves.'}</small></label></div></div>
+<div class="svc" data-svc="storygraph"{show("storygraph")}>
+<label class="field"><span>StoryGraph profile link</span><input type="text" name="sg_username" value="{esc(('https://app.thestorygraph.com/profile/' + r['sg_username']) if r.get('sg_username') else '')}"
+ placeholder="https://app.thestorygraph.com/profile/yourname" autocapitalize="none">
+<small>Open the StoryGraph profile and copy its address.</small></label>
+<div class="grid2">
+<label class="field"><span>StoryGraph email <span class="muted">(optional)</span></span><input type="email" name="sg_email" value="{esc(r.get('sg_email'))}" autocomplete="off"></label>
+<label class="field"><span>StoryGraph password <span class="muted">(optional)</span></span><input type="password" name="sg_password" autocomplete="new-password" placeholder="{'••••••••' if pw else ''}">
+<small>{'Saved. Leave blank to keep it.' if pw else ''}</small></label></div>
+<small style="margin-top:-4px">Only needed if StoryGraph won't show the shelves without signing in. StorySync will tell you if so.</small></div>
 <div class="svc" data-svc="goodreads"{show("goodreads")}>
 <label class="field"><span>Goodreads profile link</span><input type="text" name="gr_profile" value="{esc(r.get('gr_profile'))}" placeholder="https://www.goodreads.com/user/show/12345-name">
 <small>Open the Goodreads profile and copy its address. No password needed, but the profile must be visible to Anyone (Goodreads: Account settings, Privacy).</small></label></div>
@@ -291,11 +294,15 @@ class App:
                 return "That reader no longer exists.", False
         fields = {"name": name, "service": kind}
         if kind == "storygraph":
-            fields.update(sg_username=get("sg_username").strip("/").split("/")[-1], sg_email=get("sg_email"))
-            if not fields["sg_username"] or not fields["sg_email"]:
-                return "Fill in the StoryGraph username and email.", False
-            if not get("sg_password") and not (reader and reader.get("sg_password")):
-                return "Fill in the StoryGraph password.", False
+            from .storygraph import username as sg_name
+            fields.update(sg_username=sg_name(get("sg_username")), sg_email=get("sg_email"))
+            if not fields["sg_username"]:
+                return "Paste the StoryGraph profile link.", False
+            has_pw = bool(get("sg_password") or (reader and reader.get("sg_password")))
+            if fields["sg_email"] and not has_pw:
+                return "Add the StoryGraph password too, or leave the email blank.", False
+            if has_pw and not fields["sg_email"]:
+                return "Add the StoryGraph email too, or leave the password blank.", False
         elif kind == "goodreads":
             link = get("gr_profile")
             if not goodreads_id(link):

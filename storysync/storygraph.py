@@ -118,6 +118,12 @@ def _read_shelf(page, username: str, shelf: str, max_pages: int) -> list:
     return books
 
 
+def username(link: str) -> str:
+    """Accepts a profile link like app.thestorygraph.com/profile/jeff, or just the name."""
+    link = (link or "").strip().split("?")[0].rstrip("/")
+    return link.split("/")[-1] if link else ""
+
+
 def read_shelves(cfg, reader: dict) -> tuple:
     """Return this reader's (to_read, read). Raises StoryGraphError if either shelf can't be read fully."""
     from playwright.sync_api import sync_playwright
@@ -129,17 +135,22 @@ def read_shelves(cfg, reader: dict) -> tuple:
             state = str(session_file) if session_file.exists() else None
             context = browser.new_context(storage_state=state)
             page = context.new_page()
+            name = username(reader.get("sg_username", ""))
+            can_sign_in = bool(reader.get("sg_email") and reader.get("sg_password"))
             for attempt in (1, 2):
                 try:
-                    if attempt == 2 or state is None:
+                    if attempt == 2 or (state is None and can_sign_in):
                         _sign_in(page, reader)
-                    to_read = _read_shelf(page, reader["sg_username"], "to-read", MAX_TO_READ_PAGES)
-                    read = _read_shelf(page, reader["sg_username"], "read", cfg.read_pages) if cfg.unmonitor_read else []
+                    to_read = _read_shelf(page, name, "to-read", MAX_TO_READ_PAGES)
+                    read = _read_shelf(page, name, "read", cfg.read_pages) if cfg.unmonitor_read else []
                     break
                 except StoryGraphError as e:
-                    if str(e) == "signed out" and attempt == 1:
-                        log.info("Saved StoryGraph session expired, signing in again.")
+                    if str(e) == "signed out" and attempt == 1 and can_sign_in:
+                        log.info("StoryGraph needs a sign-in, signing in.")
                         continue
+                    if str(e) == "signed out":
+                        raise StoryGraphError("StoryGraph only shows these shelves when signed in. "
+                                              "Add the StoryGraph email and password for this reader.")
                     raise
             session_file.parent.mkdir(parents=True, exist_ok=True)
             context.storage_state(path=str(session_file))

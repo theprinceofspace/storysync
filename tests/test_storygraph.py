@@ -68,3 +68,21 @@ def test_reads_both_shelves_across_pages(site):
     assert to_read[0]["sg_id"] == "c1" and to_read[0]["author"] == "Madeline Miller"
     assert [b["title"] for b in read] == ["The Hobbit"]
     assert (site.data_dir / "sessions" / "r1.json").exists()
+
+
+def test_reads_without_signing_in_when_allowed(site, tmp_path):
+    (site.data_dir / "sessions" / "r1.json").unlink()
+    profile_only = {"id": "r1", "name": "Jeff", "sg_username": "https://app.thestorygraph.com/profile/jeff"}
+    try:
+        to_read, _ = storygraph.read_shelves(site, profile_only)
+    except Exception as e:
+        if "Executable doesn't exist" in str(e):
+            pytest.skip("Playwright browser not installed")
+        raise
+    assert [b["title"] for b in to_read][:2] == ["Circe", "Dune"]
+
+
+def test_profile_links():
+    assert storygraph.username("https://app.thestorygraph.com/profile/princeofspace") == "princeofspace"
+    assert storygraph.username("https://app.thestorygraph.com/profile/princeofspace/") == "princeofspace"
+    assert storygraph.username("princeofspace") == "princeofspace"

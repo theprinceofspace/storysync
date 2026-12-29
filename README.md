@@ -17,7 +17,7 @@ Each reader's lists are read a few times a day:
 
 | Service | How | What you need |
 |---|---|---|
-| StoryGraph | Has no API, so StorySync signs in with a headless browser and reads the shelf pages | Username, email and password |
+| StoryGraph | Has no API, so StorySync reads the shelf pages with a headless browser | A profile link. Add the email and password only if StoryGraph won't show the shelves without signing in; StorySync tells you if so |
 | Goodreads | Goodreads retired its feeds, so StorySync reads the shelf pages with a headless browser | A profile link. The profile must be visible to Anyone (Goodreads: Account settings, Privacy) |
 | Hardcover | Hardcover's API | A personal API token from Hardcover's Settings, API |
 
@@ -43,8 +43,7 @@ Then open `http://your-server:8790` and:
 
 The first sync starts as soon as everything is filled in.
 
-**A StoryGraph username** is the last part of the profile address: `app.thestorygraph.com/profile/` followed by the name. You can paste the whole address.
-**A Goodreads profile link** looks like `goodreads.com/user/show/12345-name`. Copy it from the profile page.
+**Profile links** are just the address of the profile page, like `app.thestorygraph.com/profile/yourname` or `goodreads.com/user/show/12345-name`.
 
 Prefer a config file? Everything can also be set in a `.env` file instead. See `.env.example`. Values saved on the web page take priority.
 
