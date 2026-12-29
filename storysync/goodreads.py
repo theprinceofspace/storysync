@@ -91,11 +91,11 @@ def _load(page, url, debug_dir=None):
             except Exception:
                 text = (page.content() or "").lower()
                 detail = _diagnose(page, debug_dir)
-                if "is private" in text or "only friends" in text or "sign in to" in text:
+                if "this profile is private" in text or "only friends" in text or "is private" in text:
                     raise SourceError("This Goodreads profile isn't public. Set it to visible to Anyone "
-                                      "(Goodreads: Account settings, Privacy).")
+                                      f"(Goodreads: Account settings, Privacy). {detail}")
                 if "couldn't get to where you wanted" in text or "page not found" in text:
-                    raise SourceError("Goodreads doesn't know that profile. Check the profile link.")
+                    raise SourceError(f"Goodreads doesn't know that profile. Check the profile link. {detail}")
                 raise SourceError(f"the shelf page didn't finish loading. {detail}")
             page.wait_for_timeout(600)
             return [b for b in (_row(r) for r in page.query_selector_all("#booksBody tr, table#books tr.bookalike")) if b]
