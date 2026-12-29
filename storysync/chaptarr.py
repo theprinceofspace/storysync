@@ -12,6 +12,10 @@ class ChaptarrError(Exception):
     pass
 
 
+class ChaptarrPreparing(Exception):
+    """Chaptarr accepted the request but is still fetching the book's details. It adds the book itself."""
+
+
 class Chaptarr:
     def __init__(self, url: str, api_key: str, dry_run: bool = False):
         self.url = url.rstrip("/")
@@ -133,5 +137,8 @@ class Chaptarr:
             log.warning(f"  Chaptarr found more than one match for '{result.get('title')}', skipping")
             return False
         if not r.ok:
+            text = r.text.lower()
+            if "being prepared" in text or "saved your request" in text:
+                raise ChaptarrPreparing()
             raise ChaptarrError(f"Adding '{result.get('title')}' failed ({r.status_code}): {r.text[:200]}")
         return True

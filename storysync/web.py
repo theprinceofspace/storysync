@@ -14,36 +14,52 @@ from .storygraph import username as sg_name
 log = logging.getLogger(__name__)
 COOKIE = "storysync_session"
 
-STYLE = """:root{color-scheme:dark}*{box-sizing:border-box}
-body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#12131a;color:#e6e6ee}
-main{max-width:760px;margin:0 auto;padding:28px 18px 60px}main.narrow{max-width:420px;padding-top:12vh}
-h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 10px;color:#fff}
-.sub{color:#8a8aa0;font-size:13px;margin:2px 0 22px}
-.card{background:#1b1c26;border:1px solid #2a2b38;border-radius:12px;padding:16px 18px;margin-bottom:14px}
-.card.attn{border-color:#7c6ef7}
+STYLE = """:root{--bg:#121212;--surface:#1b1b1b;--surface-2:#242424;--surface-3:#2e2e2e;--text:#f2f2f2;--muted:#9b9b9b;
+--line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.16);--accent:#f0a830;--accent-hover:#f5b84f;--accent-ink:#1d1404;
+--accent-text:#f0a830;--danger:#ff7a6b;--ok:#6fcf8f;color-scheme:dark}
+@media (prefers-color-scheme:light){:root{--bg:#f6f5f2;--surface:#fff;--surface-2:#efede8;--surface-3:#e4e1da;--text:#171717;
+--muted:#66625b;--line:rgba(0,0,0,.08);--line-2:rgba(0,0,0,.16);--accent-text:#a8680a;--danger:#c43d2e;--ok:#1e8a47;color-scheme:light}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:26px 18px 60px}main.narrow{max-width:420px;padding-top:12vh}
+h1{font-size:22px;margin:0;letter-spacing:-.01em}h2{font-size:15px;margin:0 0 10px;font-weight:650}
+.brand{display:flex;align-items:center;gap:10px}.brand svg{width:30px;height:30px;flex-shrink:0}
+.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.top{margin-bottom:20px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.card.attn{border-color:var(--accent)}
 .row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.pill{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px}
-.ok{background:#16301f;color:#5fd38a}.bad{background:#3a1a1e;color:#f0868f}.run{background:#2a2550;color:#b3a8ff}
+.pill{font-size:12px;font-weight:650;padding:3px 10px;border-radius:99px;background:var(--surface-2)}
+.ok{color:var(--ok)}.bad{color:var(--danger)}.run{color:var(--accent-text)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
-.stat{background:#14151d;border-radius:8px;padding:10px;text-align:center}.stat b{display:block;font-size:20px}
-.stat span{font-size:11px;color:#8a8aa0;text-transform:uppercase;letter-spacing:.05em}
-ul{margin:6px 0 0;padding-left:18px}li{margin:2px 0}.muted{color:#8a8aa0;font-size:13px}
+.stat{background:var(--surface-2);border-radius:10px;padding:10px;text-align:center}.stat b{display:block;font-size:20px}
+.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+ul{margin:6px 0 0;padding-left:18px}li{margin:2px 0}.muted{color:var(--muted);font-size:13px}
 label.check{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer}
-input[type=checkbox]{width:18px;height:18px;margin-top:2px;accent-color:#7c6ef7}
-label.field{display:block;margin:10px 0}label.field span{display:block;font-size:13px;color:#b8b8c8;margin-bottom:4px}
-select,input[type=text],input[type=email],input[type=password],input[type=url],input[type=number]{width:100%;background:#12131a;border:1px solid #33344a;
-border-radius:8px;color:#e6e6ee;padding:9px 11px;font-size:14px}input:focus{outline:none;border-color:#7c6ef7}
-small{display:block;color:#8a8aa0;font-size:12px;margin-top:3px}
+input[type=checkbox]{width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
+label.field{display:block;margin:10px 0}label.field span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+select,input[type=text],input[type=email],input[type=password],input[type=url],input[type=number]{width:100%;background:var(--bg);
+border:1px solid var(--line-2);border-radius:10px;color:var(--text);padding:9px 11px;font:inherit;font-size:14px}
+input:focus{outline:none;border-color:var(--accent)}
+small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
-button{background:#7c6ef7;color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
-button.ghost{background:#262736;color:#d6d6e4}button.danger{background:none;color:#f0868f;padding:9px 4px}button:disabled{opacity:.5;cursor:default}
-.err{color:#f0868f;font-size:13px;margin-top:8px}.good{color:#5fd38a;font-size:13px;margin-top:8px}
-hr{border:0;border-top:1px solid #2a2b38;margin:14px 0}
-details.reader{border-top:1px solid #2a2b38;padding:10px 0}details.reader:first-of-type{border-top:0}
+button{appearance:none;background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);border-radius:999px;
+padding:8px 16px;font:inherit;font-size:14px;font-weight:650;cursor:pointer}button:hover{background:var(--accent-hover)}
+button.ghost{background:var(--surface-2);border-color:var(--line-2);color:var(--text)}button.ghost:hover{background:var(--surface-3)}
+button.danger{background:none;border-color:transparent;color:var(--danger);padding:8px 4px}
+button:disabled{opacity:.5;cursor:default}
+.err{color:var(--danger);font-size:13px;margin-top:8px}.good{color:var(--ok);font-size:13px;margin-top:8px}
+hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+details.reader{border-top:1px solid var(--line);padding:10px 0}details.reader:first-of-type{border-top:0}
 details.reader summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px}
-details.reader summary::-webkit-details-marker{display:none}
-details.add summary{cursor:pointer;color:#b3a8ff;font-weight:600;list-style:none;margin-top:6px}
+details summary::-webkit-details-marker{display:none}
+details.add summary,details.more summary{cursor:pointer;color:var(--accent-text);font-weight:600;list-style:none;margin-top:6px;font-size:14px}
+a{color:var(--accent-text)}
 @media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}"""
+
+LOGO = """<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f0a830"/>
+<path d="M7 10.5c2.6-1 5.4-1 8 .6v11.4c-2.6-1.6-5.4-1.6-8-.6zM25 10.5c-2.6-1-5.4-1-8 .6v11.4c2.6-1.6 5.4-1.6 8-.6z"
+ fill="none" stroke="#1d1404" stroke-width="1.8" stroke-linejoin="round"/></svg>"""
 
 
 SCRIPT = ""
@@ -51,7 +67,9 @@ SCRIPT = ""
 
 def page(body: str, narrow=False) -> str:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width,initial-scale=1"><title>StorySync</title><style>{STYLE}</style></head>'
+            f'content="width=device-width,initial-scale=1"><title>StorySync</title>'
+            f'<link rel="icon" href="data:image/svg+xml,{LOGO.replace(chr(10), "").replace(chr(34), chr(39)).replace("#", "%23")}">'
+            f'<style>{STYLE}</style></head>'
             f'<body><main class="{"narrow" if narrow else ""}">{body}</main>{SCRIPT}</body></html>')
 
 
@@ -103,7 +121,7 @@ class App:
 
     # ---------------------------------------------------------------- pages
     def setup_page(self, error=""):
-        return page(f"""<h1>StorySync</h1><div class="sub">Welcome. First, protect this page.</div>
+        return page(f"""<div class="brand top">{LOGO}<div><h1>StorySync</h1><div class="sub">Welcome. First, protect this page.</div></div></div>
 <form class="card" method="post" action="/setup"><h2>Create a password</h2>
 <div class="muted">This page will hold your StoryGraph and Chaptarr sign-in details, so it needs its own password.</div>
 <label class="field"><span>Password</span><input type="password" name="password" minlength="8" required autofocus>
@@ -113,14 +131,14 @@ class App:
 <button style="width:100%;margin-top:6px">Continue</button></form>""", narrow=True)
 
     def login_page(self, error=""):
-        return page(f"""<h1>StorySync</h1><div class="sub">StoryGraph → Chaptarr</div>
+        return page(f"""<div class="brand top">{LOGO}<div><h1>StorySync</h1><div class="sub">StoryGraph → Chaptarr</div></div></div>
 <form class="card" method="post" action="/login"><h2>Sign in</h2>
 <label class="field"><span>Password</span><input type="password" name="password" required autofocus></label>
 {f'<div class="err">{esc(error)}</div>' if error else ''}
 <button style="width:100%;margin-top:6px">Sign in</button></form>""", narrow=True)
 
     def header(self):
-        return (f'<div class="row"><div><h1>StorySync</h1><div class="sub">StoryGraph → Chaptarr · v{VERSION}</div></div>'
+        return (f'<div class="row top"><div class="brand">{LOGO}<div><h1>StorySync</h1><div class="sub">StoryGraph → Chaptarr · v{VERSION}</div></div></div>'
                 f'<form method="post" action="/logout"><button class="ghost">Sign out</button></form></div>')
 
     def render(self, msg="", ok=True, section=""):
@@ -155,6 +173,9 @@ class App:
                  + _list("Couldn't match", lr.get("unmatched"),
                          '<div class="muted">These To Read books weren\'t found in Chaptarr\'s book search. StorySync tries them again '
                          f'every {self.cfg.retry_unmatched_hours} hours. You can also add them in Chaptarr by hand.</div>')
+                 + _list("Waiting on Chaptarr", lr.get("preparing"),
+                         '<div class="muted">Chaptarr is still fetching these books\' details and will add them itself. '
+                         'StorySync checks again once a day.</div>')
                  + _list("Problems", lr.get("errors")))
         error = f'<div class="err">{esc(lr["error"])}</div>' if lr.get("error") else ""
         if self.cfg.dry_run:
@@ -191,10 +212,13 @@ class App:
 <label class="field"><span>StoryGraph profile link</span><input type="text" name="sg_username" value="{esc(link)}"
  placeholder="https://app.thestorygraph.com/profile/yourname" autocapitalize="none" required>
 <small>Open the StoryGraph profile and copy its address.</small></label>
-<label class="field"><span>StoryGraph email <span class="muted">(optional)</span></span><input type="email" name="sg_email" value="{esc(r.get('sg_email'))}" autocomplete="off"></label>
-<label class="field"><span>StoryGraph password <span class="muted">(optional)</span></span><input type="password" name="sg_password" autocomplete="new-password" placeholder="{'••••••••' if pw else ''}">
+</div>
+<details class="more" {'open' if r.get('sg_email') else ''}><summary>StoryGraph sign-in (usually not needed)</summary>
+<div class="grid2">
+<label class="field"><span>StoryGraph email</span><input type="email" name="sg_email" value="{esc(r.get('sg_email'))}" autocomplete="off"></label>
+<label class="field"><span>StoryGraph password</span><input type="password" name="sg_password" autocomplete="new-password" placeholder="{'••••••••' if pw else ''}">
 <small>{'Saved. Leave blank to keep it.' if pw else ''}</small></label></div>
-<small style="margin-top:-4px">The email and password are only needed if StoryGraph won't show the shelves without signing in. StorySync will tell you if so.</small>"""
+<small>Only if StoryGraph won't show the shelves without signing in. StorySync will tell you if so.</small></details>"""
 
     def readers_card(self, note="", attn=False):
         rows = ""

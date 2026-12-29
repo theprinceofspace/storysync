@@ -13,7 +13,7 @@ Chaptarr has built-in lists for Goodreads and Hardcover, but not StoryGraph. Sto
 
 ## How it works
 
-StoryGraph has no API, so StorySync reads each reader's To Read and Read shelf pages with a headless browser, a few times a day. If StoryGraph only shows the shelves to signed-in visitors, StorySync signs in with that reader's email and password.
+StoryGraph has no API, so StorySync reads each reader's To Read and Read shelf pages with a headless browser, a few times a day. A profile link is all it needs. StoryGraph sign-in details are an optional fallback, only for profiles that StoryGraph won't show without signing in.
 
 It then finds each book through Chaptarr's API with Chaptarr's own book search, matching on title **and** author while ignoring differences like subtitles, series names, "The" and punctuation. New books are added using your default Chaptarr root folder and profiles for each format, so there's nothing to configure there. StorySync never touches Chaptarr's database.
 
@@ -32,7 +32,7 @@ docker compose up -d --build
 Then open `http://your-server:8790` and:
 
 1. **Create a password** for the StorySync page. It holds sign-in details, so it's protected.
-2. **Add a reader:** a name and their StoryGraph profile link, like `app.thestorygraph.com/profile/yourname`. Add one for each person in the house who uses StoryGraph. Their StoryGraph email and password are optional: StorySync asks for them only if StoryGraph requires a sign-in.
+2. **Add a reader:** a name and their StoryGraph profile link, like `app.thestorygraph.com/profile/yourname`. Add one for each person in the house who uses StoryGraph. That's usually all. StoryGraph sign-in details are tucked under "StoryGraph sign-in" and only needed if StorySync tells you so.
 3. **Connect Chaptarr:** its address (like `http://192.168.1.20:8789`) and API key, from Chaptarr's Settings, General. Use **Test connection** to check it.
 
 The first sync starts as soon as everything is filled in.
@@ -57,7 +57,7 @@ Some books won't be found in Chaptarr's search, often small-press titles or edit
 ## Good to know
 
 - **Use it for your own household's shelves.** StorySync reads them slowly, like a person checking their lists a few times a day. StoryGraph has no API and its terms don't cover automated access either way, so use it at your own discretion. If StoryGraph ever shows a bot check, StorySync stops for that run instead of trying to get around it.
-- **Sign-in details stay on your server**, in the `data` folder, readable only by StorySync. Saved passwords and keys are never shown on the page again. StorySync also saves a StoryGraph sign-in session per reader so it doesn't sign in every time.
+- **Sign-in details stay on your server**, in the `data` folder, readable only by StorySync. Saved passwords and keys are never shown on the page again. If a reader does need to sign in, StorySync keeps that reader's StoryGraph session so it doesn't sign in every time.
 - **Keep the page on your home network.** It has its own password, but there's no reason to put it on the internet.
 - If StoryGraph changes its page layout, shelf reading may break until StorySync is updated. Please open an issue if that happens.
 

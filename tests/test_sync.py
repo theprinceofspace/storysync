@@ -166,3 +166,19 @@ def test_if_one_reader_fails_nothing_is_unmonitored_but_others_are_added():
     assert report["ok"] and ch.of("import") == [("import", "Dune", "audiobook", True)]
     assert ch.of("monitor") == []
     assert any("Janelle" in e for e in report["errors"])
+
+
+def test_book_chaptarr_is_still_preparing_waits_a_day():
+    from storysync.chaptarr import ChaptarrPreparing
+    class Preparing(FakeChaptarr):
+        def import_book(self, result, media, defaults, search):
+            self.calls.append(("import", result["title"], media, search))
+            raise ChaptarrPreparing()
+    c = Config(data_dir=Path("/tmp/storysync-test"), readers=[JEFF], media_types=["ebook"])
+    ch = Preparing([book("Lonesome Dove", "Larry McMurtry", "hc:5")])
+    data = {"books": {}, "last_run": None}
+    shelves = lambda _c, _r: ([sg("Lonesome Dove", "Larry McMurtry")], [])
+    report = Sync(c, ch, data, shelves=shelves).run()
+    assert report["ok"] and report["errors"] == [] and report["preparing"] == ["Lonesome Dove (ebook)"]
+    report = Sync(c, ch, data, shelves=shelves).run()
+    assert len(ch.of("import")) == 1 and report["preparing"] == ["Lonesome Dove (ebook)"]   # didn't ask again

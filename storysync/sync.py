@@ -11,7 +11,7 @@ Books that can't be matched are listed on the status page and tried again later.
 import logging
 
 from . import matching, sources, state as st, storygraph
-from .chaptarr import ChaptarrError
+from .chaptarr import ChaptarrError, ChaptarrPreparing
 
 log = logging.getLogger(__name__)
 MEDIA = ("audiobook", "ebook")
@@ -46,7 +46,7 @@ class Sync:
     def __init__(self, cfg, client, data: dict, shelves=None):
         self.cfg, self.client, self.data = cfg, client, data
         self.shelves = shelves or sources.read_shelves
-        self.report = {"added": [], "monitored": [], "unmonitored": [], "unmatched": [], "errors": []}
+        self.report = {"added": [], "monitored": [], "unmonitored": [], "unmatched": [], "preparing": [], "errors": []}
 
     # ---------------------------------------------------------------- matching
     def resolve(self, book: dict):
@@ -92,7 +92,20 @@ class Sync:
                     self.report["monitored"].append(f"{book['title']} ({media}){for_whom}")
                     log.info(f"  {'Would monitor' if self.cfg.dry_run else 'Monitored'} {label} as {media}")
             else:
-                if self.client.import_book(match, media, defaults[media], self.cfg.search_on_monitor):
+                entry = self.data["books"].setdefault(book["sg_id"], {})
+                waiting = entry.setdefault("preparing", {})
+                if st.hours_since(waiting.get(media)) < self.cfg.retry_unmatched_hours:
+                    self.report["preparing"].append(f"{book['title']} ({media})")
+                    continue
+                try:
+                    added = self.client.import_book(match, media, defaults[media], self.cfg.search_on_monitor)
+                except ChaptarrPreparing:
+                    waiting[media] = st.now()
+                    self.report["preparing"].append(f"{book['title']} ({media})")
+                    log.info(f"  Chaptarr is still preparing {label} as {media}; it will add it automatically")
+                    continue
+                waiting.pop(media, None)
+                if added:
                     self.report["added"].append(f"{book['title']} ({media}){for_whom}")
                     log.info(f"  {'Would add' if self.cfg.dry_run else 'Added'} {label} as {media}")
         return match.get("foreignBookId")
