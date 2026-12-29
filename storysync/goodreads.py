@@ -59,7 +59,26 @@ def _row(row):
             "exact": [f"gr-ed:{book_id}"] if book_id else []}
 
 
-def _load(page, url):
+def _diagnose(page, debug_dir):
+    """Describe what the browser got instead of a shelf, and keep a screenshot."""
+    try:
+        title = page.title()
+        text = " ".join((page.inner_text("body") or "").split())[:200]
+    except Exception:
+        title, text = "?", ""
+    shot = ""
+    if debug_dir:
+        try:
+            debug_dir.mkdir(parents=True, exist_ok=True)
+            path = debug_dir / "goodreads-last-failure.png"
+            page.screenshot(path=str(path), full_page=False)
+            shot = f" Screenshot saved to data/debug/{path.name}."
+        except Exception:
+            pass
+    return f'Got a page titled "{title}" instead: "{text}".{shot}'
+
+
+def _load(page, url, debug_dir=None):
     last = None
     for attempt in range(1, PAGE_TRIES + 1):
         try:
@@ -71,17 +90,19 @@ def _load(page, url):
                 page.wait_for_selector("#booksBody, table#books", timeout=20000)
             except Exception:
                 text = (page.content() or "").lower()
+                detail = _diagnose(page, debug_dir)
                 if "is private" in text or "only friends" in text or "sign in to" in text:
                     raise SourceError("This Goodreads profile isn't public. Set it to visible to Anyone "
                                       "(Goodreads: Account settings, Privacy).")
                 if "couldn't get to where you wanted" in text or "page not found" in text:
                     raise SourceError("Goodreads doesn't know that profile. Check the profile link.")
-                raise SourceError("the shelf page didn't finish loading")
+                raise SourceError(f"the shelf page didn't finish loading. {detail}")
             page.wait_for_timeout(600)
             return [b for b in (_row(r) for r in page.query_selector_all("#booksBody tr, table#books tr.bookalike")) if b]
         except SourceError as e:
             if "didn't finish loading" not in str(e):
                 raise
+            log.info(f"  {e}")
             last = e
         except Exception as e:
             last = e
@@ -90,11 +111,11 @@ def _load(page, url):
     raise SourceError(f"couldn't read {url}: {last}")
 
 
-def _shelf(page, uid: str, shelf: str, max_pages: int) -> list:
+def _shelf(page, uid: str, shelf: str, max_pages: int, debug_dir=None) -> list:
     books, seen = [], set()
     extra = "&sort=date_read&order=d" if shelf == "read" else "&sort=date_added&order=d"
     for n in range(1, max_pages + 1):
-        found = _load(page, f"{BASE}/review/list/{uid}?shelf={shelf}&per_page={PER_PAGE}&page={n}{extra}")
+        found = _load(page, f"{BASE}/review/list/{uid}?shelf={shelf}&per_page={PER_PAGE}&page={n}{extra}", debug_dir)
         new = [b for b in found if b["sg_id"] not in seen]
         if not new:
             break
@@ -116,9 +137,14 @@ def read_shelves(cfg, reader: dict) -> tuple:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
         try:
-            page = browser.new_context().new_page()
-            to_read = _shelf(page, uid, "to-read", MAX_PAGES)
-            read = _shelf(page, uid, "read", 1)[: 20 * cfg.read_pages] if cfg.unmonitor_read else []
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/131.0.0.0 Safari/537.36",
+                viewport={"width": 1280, "height": 900}, locale="en-US")
+            page = context.new_page()
+            debug_dir = cfg.data_dir / "debug"
+            to_read = _shelf(page, uid, "to-read", MAX_PAGES, debug_dir)
+            read = _shelf(page, uid, "read", 1, debug_dir)[: 20 * cfg.read_pages] if cfg.unmonitor_read else []
             return to_read, read
         finally:
             browser.close()
