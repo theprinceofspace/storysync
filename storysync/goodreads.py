@@ -1,19 +1,22 @@
-"""Read Goodreads shelves through Goodreads' RSS feeds. No sign-in needed.
+"""Read Goodreads shelves from the shelf pages of a public profile. No sign-in needed.
 
-The RSS link at the bottom of any shelf includes a private key, which works whatever the
-profile's privacy settings. A plain profile link works only for fully public profiles.
-Each feed holds the 100 books most recently added to that shelf."""
+Goodreads retired its shelf RSS feeds, so StorySync reads the same shelf pages you see,
+with a headless browser, a few times a day. The profile has to be visible to "Anyone"
+(Goodreads: Account settings, Privacy).
+"""
 
+import logging
 import re
-import xml.etree.ElementTree as ET
-from urllib.parse import parse_qs, urlparse
-
-import requests
+import time
 
 from .storygraph import StoryGraphError as SourceError
 
+log = logging.getLogger(__name__)
+
 BASE = "https://www.goodreads.com"
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+PAGE_TRIES = 3
+MAX_PAGES = 30          # 30 pages x 100 books
+PER_PAGE = 100
 
 
 def user_id(profile: str) -> str:
@@ -22,68 +25,100 @@ def user_id(profile: str) -> str:
     return m.group(1) if m else ""
 
 
-def feed_key(link: str) -> str:
-    """The private key from a shelf's RSS link, if the link has one."""
-    try:
-        return parse_qs(urlparse((link or "").strip()).query).get("key", [""])[0]
-    except ValueError:
-        return ""
+def flip_name(name: str) -> str:
+    """Goodreads lists authors as 'Weir, Andy'. Turn that into 'Andy Weir'."""
+    name = " ".join((name or "").split()).rstrip("*").strip()
+    if name.count(",") == 1:
+        last, first = [p.strip() for p in name.split(",")]
+        if first and last:
+            return f"{first} {last}"
+    return name
 
 
-def _text(item, tag):
-    el = item.find(tag)
-    return (el.text or "").strip() if el is not None and el.text else ""
+def _row(row):
+    link = row.query_selector("td.field.title a[href*='/book/show/']")
+    if not link:
+        return None
+    title = (link.get_attribute("title") or link.inner_text() or "").strip()
+    title = re.sub(r"\s+", " ", title)
+    href = link.get_attribute("href") or ""
+    m = re.search(r"/book/show/(\d+)", href)
+    book_id = m.group(1) if m else None
+    author_el = row.query_selector("td.field.author a")
+    author = flip_name(author_el.inner_text()) if author_el else ""
+    isbn = None
+    for cls in ("isbn13", "isbn"):
+        el = row.query_selector(f"td.field.{cls} .value")
+        digits = "".join(ch for ch in (el.inner_text() if el else "") if ch.isdigit() or ch in "Xx").upper()
+        if len(digits) in (10, 13):
+            isbn = digits
+            break
+    if not title:
+        return None
+    return {"sg_id": f"gr:{book_id or title.lower()}", "title": title, "author": author, "isbn": isbn,
+            "exact": [f"gr-ed:{book_id}"] if book_id else []}
 
 
-def parse(xml_text: str) -> list:
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError:
-        raise SourceError(NOT_SHARED)
-    if root.tag != "rss" or root.find("channel") is None:
-        raise SourceError(NOT_SHARED)
-    books = []
-    for item in root.iter("item"):
-        title, book_id = _text(item, "title"), _text(item, "book_id")
-        if not title:
-            continue
-        isbn = _text(item, "isbn13") or _text(item, "isbn")
-        isbn = "".join(ch for ch in isbn if ch.isdigit() or ch in "Xx").upper() or None
-        books.append({
-            "sg_id": f"gr:{book_id or title.lower()}",
-            "title": title,
-            "author": _text(item, "author_name"),
-            "isbn": isbn if isbn and len(isbn) in (10, 13) else None,
-            "exact": [f"gr-ed:{book_id}"] if book_id else [],
-        })
+def _load(page, url):
+    last = None
+    for attempt in range(1, PAGE_TRIES + 1):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            if "sign_in" in page.url or "/user/sign_in" in page.url:
+                raise SourceError("Goodreads asked to sign in. Set the profile to visible to Anyone "
+                                  "(Goodreads: Account settings, Privacy).")
+            try:
+                page.wait_for_selector("#booksBody, table#books", timeout=20000)
+            except Exception:
+                text = (page.content() or "").lower()
+                if "is private" in text or "only friends" in text or "sign in to" in text:
+                    raise SourceError("This Goodreads profile isn't public. Set it to visible to Anyone "
+                                      "(Goodreads: Account settings, Privacy).")
+                if "couldn't get to where you wanted" in text or "page not found" in text:
+                    raise SourceError("Goodreads doesn't know that profile. Check the profile link.")
+                raise SourceError("the shelf page didn't finish loading")
+            page.wait_for_timeout(600)
+            return [b for b in (_row(r) for r in page.query_selector_all("#booksBody tr, table#books tr.bookalike")) if b]
+        except SourceError as e:
+            if "didn't finish loading" not in str(e):
+                raise
+            last = e
+        except Exception as e:
+            last = e
+        log.info(f"  Goodreads page didn't load cleanly (try {attempt} of {PAGE_TRIES}): {last}")
+        time.sleep(3 * attempt)
+    raise SourceError(f"couldn't read {url}: {last}")
+
+
+def _shelf(page, uid: str, shelf: str, max_pages: int) -> list:
+    books, seen = [], set()
+    extra = "&sort=date_read&order=d" if shelf == "read" else "&sort=date_added&order=d"
+    for n in range(1, max_pages + 1):
+        found = _load(page, f"{BASE}/review/list/{uid}?shelf={shelf}&per_page={PER_PAGE}&page={n}{extra}")
+        new = [b for b in found if b["sg_id"] not in seen]
+        if not new:
+            break
+        for b in new:
+            seen.add(b["sg_id"])
+            books.append(b)
+        if len(found) < PER_PAGE:
+            break
+        time.sleep(1.5)
     return books
 
 
-NOT_SHARED = ("Goodreads wouldn't share this shelf. Paste the RSS link from the bottom of the Want to Read "
-              "shelf instead (it includes a private key), or make the profile public.")
-
-
-def _shelf(uid: str, shelf: str, key: str = "", session=None) -> list:
-    http = session or requests
-    params = {"shelf": shelf}
-    if key:
-        params["key"] = key
-    try:
-        r = http.get(f"{BASE}/review/list_rss/{uid}", params=params, headers={"User-Agent": UA}, timeout=45)
-    except requests.RequestException as e:
-        raise SourceError(f"Couldn't reach Goodreads: {e}")
-    if r.status_code in (401, 403, 404):
-        raise SourceError(NOT_SHARED if not key else "Goodreads didn't accept that RSS link. Copy it again from the shelf page.")
-    if not r.ok:
-        raise SourceError(f"Goodreads error {r.status_code}")
-    return parse(r.text)
-
-
-def read_shelves(cfg, reader: dict, session=None) -> tuple:
-    link = reader.get("gr_profile", "")
-    uid, key = user_id(link), feed_key(link)
+def read_shelves(cfg, reader: dict) -> tuple:
+    uid = user_id(reader.get("gr_profile", ""))
     if not uid:
-        raise SourceError("That doesn't look like a Goodreads link")
-    to_read = _shelf(uid, "to-read", key, session)
-    read = _shelf(uid, "read", key, session)[: 20 * cfg.read_pages] if cfg.unmonitor_read else []
-    return to_read, read
+        raise SourceError("That doesn't look like a Goodreads profile link")
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            page = browser.new_context().new_page()
+            to_read = _shelf(page, uid, "to-read", MAX_PAGES)
+            read = _shelf(page, uid, "read", 1)[: 20 * cfg.read_pages] if cfg.unmonitor_read else []
+            return to_read, read
+        finally:
+            browser.close()

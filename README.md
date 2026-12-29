@@ -18,7 +18,7 @@ Each reader's lists are read a few times a day:
 | Service | How | What you need |
 |---|---|---|
 | StoryGraph | Has no API, so StorySync signs in with a headless browser and reads the shelf pages | Username, email and password |
-| Goodreads | Shelf RSS feeds | The RSS link from the bottom of the Want to Read shelf (it includes a private key, so the profile can stay private). Goodreads only shares the 100 books most recently added to each shelf |
+| Goodreads | Goodreads retired its feeds, so StorySync reads the shelf pages with a headless browser | A profile link. The profile must be visible to Anyone (Goodreads: Account settings, Privacy) |
 | Hardcover | Hardcover's API | A personal API token from Hardcover's Settings, API |
 
 StorySync then finds each book through Chaptarr's API. Goodreads and Hardcover books are looked up by their exact IDs, which Chaptarr understands. Otherwise it uses Chaptarr's book search, matching on title **and** author while ignoring differences like subtitles, series names, "The" and punctuation. New books are added using your default Chaptarr root folder and profiles for each format, so there's nothing to configure there. StorySync never touches Chaptarr's database.
@@ -44,7 +44,7 @@ Then open `http://your-server:8790` and:
 The first sync starts as soon as everything is filled in.
 
 **A StoryGraph username** is the last part of the profile address: `app.thestorygraph.com/profile/` followed by the name. You can paste the whole address.
-**The Goodreads RSS link** is at the very bottom of the Want to Read shelf (My Books, Want to Read). Right-click it and copy the link.
+**A Goodreads profile link** looks like `goodreads.com/user/show/12345-name`. Copy it from the profile page.
 
 Prefer a config file? Everything can also be set in a `.env` file instead. See `.env.example`. Values saved on the web page take priority.
 

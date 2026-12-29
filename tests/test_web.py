@@ -134,7 +134,7 @@ def test_dry_run_can_be_turned_off_on_the_page(tmp_path):
 def test_goodreads_and_hardcover_readers(tmp_path):
     app, cfg, _, settings, _ = make(tmp_path)
     msg, ok = app.save_reader(form(name="Janelle", service="goodreads", gr_profile="not a link"))
-    assert not ok and "Goodreads link" in msg
+    assert not ok and "Goodreads profile" in msg
     assert app.save_reader(form(name="Janelle", service="goodreads", gr_profile="https://www.goodreads.com/user/show/123-j"))[1]
     assert not app.save_reader(form(name="Kid", service="hardcover", hc_token=""))[1]
     assert app.save_reader(form(name="Kid", service="hardcover", hc_token="Bearer secret-token"))[1]
