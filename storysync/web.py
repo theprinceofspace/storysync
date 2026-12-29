@@ -200,8 +200,9 @@ class App:
 <label class="field"><span>StoryGraph password</span><input type="password" name="sg_password" autocomplete="new-password" placeholder="{'••••••••' if pw else ''}">
 <small>{'Saved. Leave blank to keep it.' if pw else 'StoryGraph has no API, so StorySync signs in to read the shelves.'}</small></label></div></div>
 <div class="svc" data-svc="goodreads"{show("goodreads")}>
-<label class="field"><span>Goodreads profile link</span><input type="text" name="gr_profile" value="{esc(r.get('gr_profile'))}" placeholder="https://www.goodreads.com/user/show/12345-name">
-<small>Open your Goodreads profile and copy the address. The profile must be public. No password needed. Goodreads only shares the 100 books most recently added to each shelf.</small></label></div>
+<label class="field"><span>Goodreads RSS link</span><input type="password" name="gr_profile" autocomplete="off"
+ placeholder="{'••••••••' if r.get('gr_profile') else 'https://www.goodreads.com/review/list_rss/12345?key=...&shelf=to-read'}">
+<small>{'Saved. Leave blank to keep it.' if r.get('gr_profile') else 'In Goodreads: My Books, Want to Read, then the RSS link at the very bottom of the page. Right-click it and copy the link. It includes a private key, so it works even if the profile isn&#39;t public. No password needed.'}</small></label></div>
 <div class="svc" data-svc="hardcover"{show("hardcover")}>
 <label class="field"><span>Hardcover API token</span><input type="password" name="hc_token" autocomplete="off" placeholder="{'••••••••' if tok else ''}">
 <small>{'Saved. Leave blank to keep it.' if tok else 'In Hardcover: Settings, API. Copy the token, with or without "Bearer".'}</small></label></div>"""
@@ -211,7 +212,7 @@ class App:
         for r in self.cfg.readers:
             rid = esc(r["id"])
             kind = sources.service(r)
-            who = {"storygraph": r.get("sg_username"), "goodreads": "profile " + goodreads_id(r.get("gr_profile", "")),
+            who = {"storygraph": r.get("sg_username"), "goodreads": ("RSS link" if "key=" in r.get("gr_profile", "") else "profile ") + ("" if "key=" in r.get("gr_profile", "") else goodreads_id(r.get("gr_profile", ""))),
                    "hardcover": "API token"}.get(kind, "")
             rows += f"""<details class="reader"><summary><span><b>{esc(r.get('name'))}</b>
 <span class="muted"> · {sources.SERVICES[kind]} · {esc(who)}</span></span><span class="muted">Edit</span></summary>
@@ -297,9 +298,10 @@ class App:
             if not get("sg_password") and not (reader and reader.get("sg_password")):
                 return "Fill in the StoryGraph password.", False
         elif kind == "goodreads":
-            fields["gr_profile"] = get("gr_profile")
-            if not goodreads_id(fields["gr_profile"]):
-                return "That doesn't look like a Goodreads profile link. It should look like goodreads.com/user/show/12345-name", False
+            link = get("gr_profile") or (reader or {}).get("gr_profile", "")
+            if not goodreads_id(link):
+                return "That doesn't look like a Goodreads link. Copy the RSS link from the bottom of the Want to Read shelf.", False
+            fields["gr_profile"] = link
         elif kind == "hardcover":
             if not get("hc_token") and not (reader and reader.get("hc_token")):
                 return "Fill in the Hardcover API token.", False

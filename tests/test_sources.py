@@ -72,3 +72,29 @@ def test_missing_fields_per_service():
     assert sources.missing({"service": "goodreads", "gr_profile": "nope"}) == ["Goodreads profile link"]
     assert sources.missing({"service": "hardcover"}) == ["Hardcover API token"]
     assert sources.missing({"sg_username": "j", "sg_email": "e"}) == ["StoryGraph password"]
+
+
+def test_goodreads_rss_link_key_is_used():
+    link = "https://www.goodreads.com/review/list_rss/4819394?key=AbC123xyz&shelf=to-read"
+    assert goodreads.user_id(link) == "4819394" and goodreads.feed_key(link) == "AbC123xyz"
+    sent = []
+    class Resp:
+        status_code, ok, text = 200, True, RSS
+    class S:
+        def get(self, url, params, headers, timeout):
+            sent.append((url, dict(params)))
+            return Resp()
+    to_read, read = goodreads.read_shelves(Config(), {"gr_profile": link}, session=S())
+    assert len(to_read) == 2
+    assert sent[0] == ("https://www.goodreads.com/review/list_rss/4819394", {"shelf": "to-read", "key": "AbC123xyz"})
+    assert sent[1][1] == {"shelf": "read", "key": "AbC123xyz"}
+
+
+def test_goodreads_not_found_explains_the_rss_link():
+    class Resp:
+        status_code, ok, text = 404, False, ""
+    class S:
+        def get(self, *a, **k):
+            return Resp()
+    with pytest.raises(StoryGraphError, match="RSS link"):
+        goodreads.read_shelves(Config(), {"gr_profile": "https://www.goodreads.com/user/show/4819394-janelle"}, session=S())
