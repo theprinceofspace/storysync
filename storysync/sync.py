@@ -10,7 +10,7 @@ Books that can't be matched are listed on the status page and tried again later.
 
 import logging
 
-from . import matching, state as st, storygraph
+from . import matching, sources, state as st, storygraph
 from .chaptarr import ChaptarrError
 
 log = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def local_copies(results: list, media: str) -> list:
 class Sync:
     def __init__(self, cfg, client, data: dict, shelves=None):
         self.cfg, self.client, self.data = cfg, client, data
-        self.shelves = shelves or storygraph.read_shelves
+        self.shelves = shelves or sources.read_shelves
         self.report = {"added": [], "monitored": [], "unmonitored": [], "unmatched": [], "errors": []}
 
     # ---------------------------------------------------------------- matching
@@ -62,6 +62,16 @@ class Sync:
         elif entry.get("status") == "unmatched" and st.hours_since(entry.get("last_tried")) < self.cfg.retry_unmatched_hours:
             return None, []
         entry["last_tried"] = st.now()
+        # Goodreads and Hardcover give IDs Chaptarr understands, so try those first.
+        for term in book.get("exact") or []:
+            results = self.client.lookup(term)
+            match = next((r for r in results if matching.authors_match(book.get("author", ""), (r.get("author") or {}).get("authorName", ""))
+                          or matching.title_score(book["title"], r.get("title", "")) >= 0.7), None)
+            if match:
+                entry.update(status="matched", foreignBookId=match.get("foreignBookId"),
+                             matched_title=match.get("title"), reason=None)
+                same = [r for r in results if r.get("foreignBookId") == match.get("foreignBookId")]
+                return match, same or [match]
         for term in _search_terms(book):
             results = self.client.lookup(term)
             match = matching.best_match(book, results)
@@ -113,16 +123,17 @@ class Sync:
         ok, error = True, None
         try:
             if not self.cfg.readers:
-                raise ChaptarrError("No StoryGraph readers are set up yet")
+                raise ChaptarrError("No readers are set up yet")
             wanted, finished, failed = {}, {}, []
             for reader in self.cfg.readers:
-                name = reader.get("name") or reader.get("sg_username")
+                name = reader.get("name") or reader.get("sg_username") or "A reader"
+                where = sources.SERVICES.get(sources.service(reader), "shelves")
                 try:
                     to_read, read = self.shelves(self.cfg, reader)
                 except storygraph.StoryGraphError as e:
                     failed.append(name)
-                    self.report["errors"].append(f"Couldn't read {name}'s StoryGraph: {e}")
-                    log.warning(f"Couldn't read {name}'s StoryGraph: {e}")
+                    self.report["errors"].append(f"Couldn't read {name}'s {where}: {e}")
+                    log.warning(f"Couldn't read {name}'s {where}: {e}")
                     continue
                 log.info(f"{name}: {len(to_read)} to read, {len(read)} recently read")
                 for b in to_read:

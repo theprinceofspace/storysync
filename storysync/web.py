@@ -8,7 +8,8 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
-from . import VERSION, auth
+from . import VERSION, auth, sources
+from .goodreads import user_id as goodreads_id
 
 log = logging.getLogger(__name__)
 COOKIE = "storysync_session"
@@ -30,7 +31,7 @@ ul{margin:6px 0 0;padding-left:18px}li{margin:2px 0}.muted{color:#8a8aa0;font-si
 label.check{display:flex;gap:10px;align-items:flex-start;margin:8px 0;cursor:pointer}
 input[type=checkbox]{width:18px;height:18px;margin-top:2px;accent-color:#7c6ef7}
 label.field{display:block;margin:10px 0}label.field span{display:block;font-size:13px;color:#b8b8c8;margin-bottom:4px}
-input[type=text],input[type=email],input[type=password],input[type=url],input[type=number]{width:100%;background:#12131a;border:1px solid #33344a;
+select,input[type=text],input[type=email],input[type=password],input[type=url],input[type=number]{width:100%;background:#12131a;border:1px solid #33344a;
 border-radius:8px;color:#e6e6ee;padding:9px 11px;font-size:14px}input:focus{outline:none;border-color:#7c6ef7}
 small{display:block;color:#8a8aa0;font-size:12px;margin-top:3px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
@@ -45,10 +46,16 @@ details.add summary{cursor:pointer;color:#b3a8ff;font-weight:600;list-style:none
 @media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}"""
 
 
+SCRIPT = """<script>
+function pickService(sel){var f=sel.closest('form');f.querySelectorAll('.svc').forEach(function(d){
+d.style.display=d.dataset.svc===sel.value?'':'none'});}
+</script>"""
+
+
 def page(body: str, narrow=False) -> str:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>StorySync</title><style>{STYLE}</style></head>'
-            f'<body><main class="{"narrow" if narrow else ""}">{body}</main></body></html>')
+            f'<body><main class="{"narrow" if narrow else ""}">{body}</main>{SCRIPT}</body></html>')
 
 
 def esc(v) -> str:
@@ -121,7 +128,7 @@ class App:
         note = lambda s: (f'<div class="{"good" if ok else "err"}">{esc(msg)}</div>' if msg and section == s else "")
         problems = self.cfg.problems()
         if problems:
-            intro = ('<div class="card attn"><h2>Finish setting up</h2><div class="muted">Add a StoryGraph reader and your '
+            intro = ('<div class="card attn"><h2>Finish setting up</h2><div class="muted">Add a reader and your '
                      'Chaptarr connection below. The first sync starts as soon as everything is in place.</div><ul>'
                      + "".join(f"<li>{esc(p)}</li>" for p in problems) + "</ul></div>")
             return page(self.header() + intro + self.readers_card(note("readers"), attn=True)
@@ -178,28 +185,43 @@ class App:
 
     def _reader_fields(self, r=None):
         r = r or {}
+        kind = sources.service(r) if r else "storygraph"
+        opts = "".join(f'<option value="{k}" {"selected" if k == kind else ""}>{v}</option>' for k, v in sources.SERVICES.items())
+        show = lambda k: "" if k == kind else ' style="display:none"'
+        pw = r.get("sg_password")
+        tok = r.get("hc_token")
         return f"""<div class="grid2">
 <label class="field"><span>Name</span><input type="text" name="name" value="{esc(r.get('name'))}" placeholder="Who reads on this account" required></label>
-<label class="field"><span>StoryGraph username</span><input type="text" name="sg_username" value="{esc(r.get('sg_username'))}" autocapitalize="none" required>
+<label class="field"><span>Service</span><select name="service" onchange="pickService(this)">{opts}</select></label></div>
+<div class="svc" data-svc="storygraph"{show("storygraph")}><div class="grid2">
+<label class="field"><span>StoryGraph username</span><input type="text" name="sg_username" value="{esc(r.get('sg_username'))}" autocapitalize="none">
 <small>From the profile address: app.thestorygraph.com/profile/<b>username</b></small></label>
-<label class="field"><span>StoryGraph email</span><input type="email" name="sg_email" value="{esc(r.get('sg_email'))}" autocomplete="off" required></label>
-<label class="field"><span>StoryGraph password</span><input type="password" name="sg_password" autocomplete="new-password"
- placeholder="{'••••••••' if r.get('sg_password') else ''}" {'' if r.get('sg_password') else 'required'}>
-<small>{'Saved. Leave blank to keep it.' if r.get('sg_password') else ''}</small></label></div>"""
+<label class="field"><span>StoryGraph email</span><input type="email" name="sg_email" value="{esc(r.get('sg_email'))}" autocomplete="off"></label>
+<label class="field"><span>StoryGraph password</span><input type="password" name="sg_password" autocomplete="new-password" placeholder="{'••••••••' if pw else ''}">
+<small>{'Saved. Leave blank to keep it.' if pw else 'StoryGraph has no API, so StorySync signs in to read the shelves.'}</small></label></div></div>
+<div class="svc" data-svc="goodreads"{show("goodreads")}>
+<label class="field"><span>Goodreads profile link</span><input type="text" name="gr_profile" value="{esc(r.get('gr_profile'))}" placeholder="https://www.goodreads.com/user/show/12345-name">
+<small>Open your Goodreads profile and copy the address. The profile must be public. No password needed. Goodreads only shares the 100 books most recently added to each shelf.</small></label></div>
+<div class="svc" data-svc="hardcover"{show("hardcover")}>
+<label class="field"><span>Hardcover API token</span><input type="password" name="hc_token" autocomplete="off" placeholder="{'••••••••' if tok else ''}">
+<small>{'Saved. Leave blank to keep it.' if tok else 'In Hardcover: Settings, API. Copy the token, with or without "Bearer".'}</small></label></div>"""
 
     def readers_card(self, note="", attn=False):
         rows = ""
         for r in self.cfg.readers:
             rid = esc(r["id"])
+            kind = sources.service(r)
+            who = {"storygraph": r.get("sg_username"), "goodreads": "profile " + goodreads_id(r.get("gr_profile", "")),
+                   "hardcover": "API token"}.get(kind, "")
             rows += f"""<details class="reader"><summary><span><b>{esc(r.get('name'))}</b>
-<span class="muted"> · {esc(r.get('sg_username'))}</span></span><span class="muted">Edit</span></summary>
+<span class="muted"> · {sources.SERVICES[kind]} · {esc(who)}</span></span><span class="muted">Edit</span></summary>
 <form method="post" action="/readers/{rid}/save">{self._reader_fields(r)}
 <div class="row"><button class="danger" formaction="/readers/{rid}/remove"
  onclick="return confirm('Remove this reader? Their books stay in Chaptarr.')">Remove reader</button>
 <button class="ghost">Save</button></div></form></details>"""
-        empty = '<div class="muted">No readers yet. Add the first StoryGraph account below.</div>' if not rows else ""
+        empty = '<div class="muted">No readers yet. Add the first one below.</div>' if not rows else ""
         return f"""<div class="card{' attn' if attn else ''}"><h2>Readers</h2>
-<div class="muted" style="margin-bottom:6px">Each reader is a StoryGraph account. Everyone's To Read books get added.</div>
+<div class="muted" style="margin-bottom:6px">Each reader is a StoryGraph, Goodreads or Hardcover account. Everyone's To Read books get added.</div>
 {empty}{rows}{note}
 <details class="add" {'open' if not rows else ''}><summary>+ Add a reader</summary>
 <form method="post" action="/readers/add">{self._reader_fields()}
@@ -255,27 +277,44 @@ class App:
 
     def save_reader(self, form: dict, reader_id: str = None):
         get = lambda k: form.get(k, [""])[0].strip()
-        fields = {k: get(k) for k in ("name", "sg_username", "sg_email")}
-        fields["sg_username"] = fields["sg_username"].strip("/").split("/")[-1]   # accepts a pasted profile address
-        if not all(fields.values()):
-            return "Fill in the name, username and email.", False
-        was_ready = not self.cfg.problems()
+        kind = get("service") or "storygraph"
+        if kind not in sources.SERVICES:
+            return "Pick a service.", False
+        name = get("name")
+        if not name:
+            return "Fill in a name.", False
         readers = self._readers()
+        reader = None
         if reader_id:
             reader = next((r for r in readers if r["id"] == reader_id), None)
             if not reader:
                 return "That reader no longer exists.", False
-        else:
-            if not get("sg_password"):
+        fields = {"name": name, "service": kind}
+        if kind == "storygraph":
+            fields.update(sg_username=get("sg_username").strip("/").split("/")[-1], sg_email=get("sg_email"))
+            if not fields["sg_username"] or not fields["sg_email"]:
+                return "Fill in the StoryGraph username and email.", False
+            if not get("sg_password") and not (reader and reader.get("sg_password")):
                 return "Fill in the StoryGraph password.", False
+        elif kind == "goodreads":
+            fields["gr_profile"] = get("gr_profile")
+            if not goodreads_id(fields["gr_profile"]):
+                return "That doesn't look like a Goodreads profile link. It should look like goodreads.com/user/show/12345-name", False
+        elif kind == "hardcover":
+            if not get("hc_token") and not (reader and reader.get("hc_token")):
+                return "Fill in the Hardcover API token.", False
+        was_ready = not self.cfg.problems()
+        if reader is None:
             reader = {"id": secrets.token_hex(4)}
             readers.append(reader)
-        if reader.get("sg_email") and reader["sg_email"] != fields["sg_email"]:
+        if reader.get("sg_email") and reader.get("sg_email") != fields.get("sg_email"):
             self._forget_session(reader)          # different account: sign in fresh
         reader.update(fields)
-        if get("sg_password"):
-            reader["sg_password"] = get("sg_password")
-            self._forget_session(reader)
+        for secret in ("sg_password", "hc_token"):
+            if get(secret):
+                reader[secret] = get(secret)
+                if secret == "sg_password":
+                    self._forget_session(reader)
         apply_settings(self.cfg, self.settings)
         self.save_settings()
         return self._saved(not was_ready), True

@@ -27,7 +27,7 @@ def form(**kw):
 def test_setup_asks_for_a_reader_first(tmp_path):
     app, *_ = make(tmp_path)
     page = app.render()
-    assert "Finish setting up" in page and "Add at least one StoryGraph reader" in page
+    assert "Finish setting up" in page and "Add at least one reader" in page
 
 
 def test_adding_the_first_reader_starts_a_sync(tmp_path):
@@ -129,3 +129,17 @@ def test_dry_run_can_be_turned_off_on_the_page(tmp_path):
     assert ok and cfg.dry_run is False and "real changes" in msg
     app.update_settings(form(media=["audiobook"], dry_run="1"))
     assert cfg.dry_run is True
+
+
+def test_goodreads_and_hardcover_readers(tmp_path):
+    app, cfg, _, settings, _ = make(tmp_path)
+    msg, ok = app.save_reader(form(name="Janelle", service="goodreads", gr_profile="not a link"))
+    assert not ok and "Goodreads profile" in msg
+    assert app.save_reader(form(name="Janelle", service="goodreads", gr_profile="https://www.goodreads.com/user/show/123-j"))[1]
+    assert not app.save_reader(form(name="Kid", service="hardcover", hc_token=""))[1]
+    assert app.save_reader(form(name="Kid", service="hardcover", hc_token="Bearer secret-token"))[1]
+    page = app.render()
+    assert "secret-token" not in page and "Goodreads · profile 123" in page and "Hardcover · API token" in page
+    kid = next(r for r in cfg.readers if r["name"] == "Kid")
+    app.save_reader(form(name="Kid B", service="hardcover", hc_token=""), kid["id"])
+    assert kid["hc_token"] == "Bearer secret-token" and kid["name"] == "Kid B"

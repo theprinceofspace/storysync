@@ -50,13 +50,13 @@ class Config:
     def problems(self) -> list:
         """Settings that are missing or wrong, in plain words."""
         out = []
+        from .sources import missing
         if not self.readers:
-            out.append("Add at least one StoryGraph reader")
+            out.append("Add at least one reader")
         for r in self.readers:
-            missing = [label for key, label in (("sg_email", "email"), ("sg_password", "password"), ("sg_username", "username"))
-                       if not r.get(key)]
-            if missing:
-                out.append(f"{r.get('name') or 'A reader'} is missing their StoryGraph {', '.join(missing)}")
+            gaps = missing(r)
+            if gaps:
+                out.append(f"{r.get('name') or 'A reader'} is missing their {', '.join(gaps)}")
         for label, value in (("Chaptarr address", self.chaptarr_url), ("Chaptarr API key", self.chaptarr_api_key)):
             if not value:
                 out.append(f"{label} is missing")
@@ -69,7 +69,7 @@ class Config:
 def env_reader(cfg) -> list:
     """A reader set up in .env, if there is one."""
     if cfg.sg_email or cfg.sg_username:
-        return [{"id": "env", "name": cfg.sg_username or "Reader", "sg_email": cfg.sg_email,
+        return [{"id": "env", "service": "storygraph", "name": cfg.sg_username or "Reader", "sg_email": cfg.sg_email,
                  "sg_password": cfg.sg_password, "sg_username": cfg.sg_username}]
     return []
 
